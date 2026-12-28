@@ -444,7 +444,7 @@ async function onMessageCommand(message, body) {
   }
   const cmd = parts[0].toLowerCase();
   const rest = parts.slice(1);
-  const SUB_COMMANDS = ['setup', 'vc', 'specialrole', 'antinuke', 'automod', 'ticket'];
+  const SUB_COMMANDS = ['setup', 'vc', 'specialrole', 'antinuke', 'automod', 'ticket', 'autorole'];
   let sub = null;
   let args = rest;
   if (SUB_COMMANDS.includes(cmd) && rest.length && !rest[0].startsWith('<@')) {
