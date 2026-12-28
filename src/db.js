@@ -22,6 +22,7 @@ const guildDefaults = () => ({
   banListCap: 25,
   permitListCap: 25,
   // economy
+  prefix: null, // guild custom prefix (+prefix <new>), null = default +
   dropChance: null,             // null = env DROP_CHANCE / 0.02
   antinuke: { enabled: true, threshold: 3, windowSec: 30, whitelist: [] },
   automod: { enabled: true, disabledRules: [] },

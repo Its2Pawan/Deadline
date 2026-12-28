@@ -368,6 +368,17 @@ async function executeCommand(ctx, cmd, sub, args) {
     case 'music': {
       return reply(panels.helpPanel('music'));
     }
+    case 'prefix': {
+      const arg = (args[0] || '').trim();
+      if (!arg || arg.toLowerCase() === 'view') {
+        return reply(ok(`${eText('setup')} Is server ka prefix: \`${cfg.prefix || '+'}\` (default \`+\` aur \`$\` bhi chalte hain). Badalne ke liye admin: \`+prefix <new>\``));
+      }
+      needAdmin();
+      if (arg.toLowerCase() === 'reset') { cfg.prefix = null; db.save(); return reply(ok(`${eText('success')} Prefix reset — ab \`+\` hai.`)); }
+      if (arg.length > 3 || /\s/.test(arg) || /[<@#&!0-9a-zA-Z]/.test(arg)) throw userError('Prefix 1-3 symbol chars do, jaise `!` `?` `>>` — letters/numbers/space nahi.');
+      cfg.prefix = arg; db.save();
+      return reply(ok(`${eText('success')} Prefix badal gaya: ab \`${arg}help\` chalega (\`+\` bhi backup me chalega).`));
+    }
     default: {
       if (music.isMusicCommand(cmd)) {
         return music.handleCommand(ctx, cmd, args);
@@ -429,7 +440,8 @@ function parsePrefix(message) {
   // @mention prefix: "<@id> command ..." or "<@!id> +command ..."
   const mention = new RegExp(`^<@!?${client.user.id}>\\s*\\+?\\s*`).exec(content);
   if (mention) return content.slice(mention[0].length);
-  for (const p of PREFIXES) {
+  const guildPrefix = message.guild ? db.guild(message.guild.id).prefix : null;
+  for (const p of [...new Set([guildPrefix, ...PREFIXES].filter(Boolean))].sort((a,b)=>b.length-a.length)) {
     if (content.startsWith(p) && content.length > p.length && !/\s/.test(content[p.length])) {
       return content.slice(p.length);
     }
