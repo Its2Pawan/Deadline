@@ -126,7 +126,7 @@ function attach(client) {
   // Forward raw gateway packets (voice state/server updates) to Shoukaku.
   client.on('raw', (packet) => {
     if (['VOICE_STATE_UPDATE', 'VOICE_SERVER_UPDATE'].includes(packet.t)) {
-      kazagumo.shoukaku.handleVoiceUpdate(packet);
+      const sh=kazagumo.shoukaku; if(sh.handleVoiceUpdate) sh.handleVoiceUpdate(packet); else if(sh.handleVoiceStateUpdate) sh.handleVoiceStateUpdate(packet);
     }
   });
   return kazagumo;
