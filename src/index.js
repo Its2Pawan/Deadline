@@ -633,8 +633,12 @@ client.on('interactionCreate', async (interaction) => {
 
 // ---------- Messages: AFK, drops, prefix/mention commands ----------
 client.on('messageCreate', async (message) => {
-  if (message.author.bot || !message.guild) return;
+  if (!message.guild) return; // Infra auto-clean: setup channels keep only panel messages (with components).
   try {
+    const cfg = db.guild(message.guild.id);
+    const infraChannels = [cfg.interfaceChannelId, cfg.dragChannelId, cfg.unmuteChannelId, cfg.panelChannelId];
+    if (infraChannels.includes(message.channelId) && !message.components?.length) setTimeout(() => message.delete().catch(() => {}), 10000);
+    if (message.author.bot) return;
     const author = db.user(message.author.id);
     const body = parsePrefix(message);
     if (author.afk && body === null) {
