@@ -15,6 +15,7 @@ const { runWizard } = require('./setup');
 const emojis = require('./emojis');
 const antinuke = require('./antinuke');
 const automod = require('./automod');
+const autorole = require('./autorole');
 const ticket = require('./ticket');
 const menus = require('./menus');
 const { userError, isUserError } = require('./errors');
@@ -37,6 +38,7 @@ const client = new Client({
 });
 logger.attachClient(client);
 antinuke.attach(client);
+autorole.attach(client);
 
 // ---------- Global error handling ----------
 process.on('unhandledRejection', (err) => logger.error('process', `unhandledRejection: ${err?.stack || err}`));
@@ -317,6 +319,20 @@ async function executeCommand(ctx, cmd, sub, args) {
           + (r.failed.length ? `, ${r.failed.length} failed (${r.failed.map((f) => f.name).join(', ')}) — check Manage Server permission / rule limits.` : '.')));
       }
       return reply(ok(`${eText('automod')} Automod ${cfg.automod.enabled ? 'ON' : 'OFF'} · ${automod.RULES.length} rules · owner ping = 1 min timeout`));
+    }
+    case 'autorole': {
+      needAdmin();
+      cfg.autorole = cfg.autorole || { roleId: null, botRoleId: null };
+      const a = (sub || 'view').toLowerCase();
+      if (a === 'set' || a === 'bot') {
+        const r = (ctx.mentions.roles.first ? ctx.mentions.roles.first() : [...ctx.mentions.roles.values()][0])
+          || guild.roles.cache.get(args.find((x) => /^\d{17,20}$/.test(x)));
+        if (!r) throw userError('Role mention ya ID do: `+autorole set @Member`');
+        if (a === 'set') cfg.autorole.roleId = r.id; else cfg.autorole.botRoleId = r.id;
+      }
+      if (a === 'off') { cfg.autorole.roleId = null; cfg.autorole.botRoleId = null; }
+      db.save();
+      return reply(ok(`${eText('role')} Autorole ${cfg.autorole.roleId ? `ON · <@&${cfg.autorole.roleId}>` : 'OFF'}${cfg.autorole.botRoleId ? ` · bots <@&${cfg.autorole.botRoleId}>` : ''}`));
     }
     case 'ticket': {
       const a = (sub || 'open').toLowerCase();

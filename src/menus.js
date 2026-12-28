@@ -25,6 +25,7 @@ const pages = () => [
   { value: 'automod', label: 'AutoMod', emoji: e('automod'), description: 'Spam, links, invites, caps, mentions' },
   { value: 'antinuke', label: 'Anti-Nuke', emoji: e('shield'), description: 'Mass ban/kick/channel-delete protection' },
   { value: 'ticket', label: 'Tickets', emoji: e('ticket'), description: 'Support ticket panel & transcripts' },
+  { value: 'autorole', label: 'Autorole', emoji: e('role'), description: 'Role for new members on join' },
 ];
 
 const ch = (id) => (id ? `<#${id}>` : '— not set');
@@ -39,6 +40,7 @@ function homeBody(cfg) {
     `${eText('automod')} **AutoMod:** ${configured(cfg.automod)}`,
     `${eText('shield')} **Anti-Nuke:** ${configured(cfg.antinuke)}`,
     `${eText('ticket')} **Tickets:** ${configured(cfg.ticket)}`,
+    `${eText('role')} **Autorole:** ${cfg.autorole?.roleId ? onOff(true) : onOff(false)}`,
     `${eText('banlist')} **Log channel:** ${ch(cfg.logChannelId)}`,
     '',
     'Pick a system below to view its settings.',
@@ -114,15 +116,27 @@ function ticketBody(cfg) {
   ].join('\n');
 }
 
-const BODIES = { home: homeBody, setup: setupBody, automod: automodBody, antinuke: antinukeBody, ticket: ticketBody };
+
+function autoroleBody(cfg) {
+  const a = cfg.autorole;
+  return [
+    `**Status:** ${onOff(!!a?.roleId)}`,
+    `${eText('role')} **Member role:** ${role(a?.roleId)}`,
+    `${eText('role')} **Bot role:** ${role(a?.botRoleId)}`,
+    '',
+    'Change with `+autorole set @Role`, `+autorole bot @Role`, `+autorole off`.',
+  ].join('\n');
+}
+
+const BODIES = { home: homeBody, setup: setupBody, automod: automodBody, antinuke: antinukeBody, ticket: ticketBody, autorole: autoroleBody };
 const titleFor = (page) => ({
   home: `${eText('setup')} Admin Menu`, setup: `${eText('setup')} Setup`,
   automod: `${eText('automod')} AutoMod`, antinuke: `${eText('shield')} Anti-Nuke`,
-  ticket: `${eText('ticket')} Tickets`,
+  ticket: `${eText('ticket')} Tickets`, autorole: `${eText('role')} Autorole`,
 }[page]);
 const ACCENTS = {
   home: THEME.admin, setup: THEME.admin, automod: THEME.vc,
-  antinuke: THEME.danger, ticket: THEME.gold,
+  antinuke: THEME.danger, ticket: THEME.gold, autorole: THEME.admin,
 };
 
 /**
