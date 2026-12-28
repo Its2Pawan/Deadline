@@ -221,7 +221,7 @@ function helpPages() {
     `**${eText('mic')} Voice** — join ${eText('join')} Create VC, control it from the interface tiles.`,
     `**${eText('leaf')} Leaves** — chat drops, shop temporary roles, leaderboard.`,
     `**${eText('games')} Games** — tic-tac-toe + elimination lobbies.`,
-    `**${eText('mic')} Music** — Lavalink player, 24 commands + 20 filters. \`+help music\``,
+    `**${eText('music')} Music** — Lavalink player, 24 commands + 20 filters. \`+help music\``,
     `**${eText('setup')} Admin** — one-command setup wizard + config.`,
     '',
     'Every command works 3 ways: \`/slash\`, \`+prefix\`, \`@Deadline command\`.',
@@ -246,7 +246,7 @@ function helpPages() {
     '\`/afk [reason]\` — mentions are collected while you are away.',
     'Voice-muted? Use the unmute panel to appeal.',
   ].join('\n')],
-  music: [`${eText('mic')} Music Commands (24)`, [
+  music: [`${eText('music')} Music Commands (24)`, [
     'Use `+<command>` to execute any command below.',
     '> `+clear` · `+grab` · `+join` · `+leave`',
     '> `+loop` · `+lyrics` · `+nowplaying` · `+pause`',
@@ -281,7 +281,8 @@ function helpPanel(page = 'home') {
   return ephemeral(title, body, [
     row(btn('help:home', 'Home', ButtonStyle.Secondary, e('home')),
         btn('help:vc', 'Voice', ButtonStyle.Primary, e('panel')),
-        btn('help:leaves', 'Leaves', ButtonStyle.Success, e('leaf')),
+        btn('help:music', 'Music', ButtonStyle.Primary, e('music'))),
+    row(btn('help:leaves', 'Leaves', ButtonStyle.Success, e('leaf')),
         btn('help:games', 'Games', ButtonStyle.Secondary, e('games')),
         btn('help:admin', 'Admin', ButtonStyle.Secondary, e('setup'))),
   ], { accent: THEME.leaf, footer: 'Deadline clone · Components V2 UI' });

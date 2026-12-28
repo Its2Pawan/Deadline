@@ -28,7 +28,7 @@ const REGISTRY = [
   'palette', 'dice', 'health', 'folder', 'mail', 'link', 'caps', 'announce',
   'role', 'bolt', 'support', 'transcript', 'number', 'money', 'medal1', 'medal2',
   'medal3', 'wave', 'live', 'waiting', 'online', 'sprout', 'guardian', 'goldenleaf',
-  'circle', 'square', 'draw', 'maple', 'cooldown',
+  'circle', 'square', 'draw', 'maple', 'cooldown', 'music',
 ];
 
 const cache = new Map(); // name -> { id, name } application emoji

@@ -28,6 +28,20 @@ COLORS = {
     "join": (46, 204, 113), "leave": (149, 165, 166), "start": (88, 101, 242),
     "eliminate": (192, 57, 43), "end": (237, 66, 69), "reason": (52, 152, 219),
     "unmute": (87, 242, 135), "denydrag": (237, 66, 69), "home": (149, 165, 166),
+    "ticket": (241, 196, 15), "shield": (88, 101, 242), "automod": (52, 152, 219),
+    "warning": (241, 196, 15), "success": (46, 204, 113), "error": (237, 66, 69),
+    "timeout": (230, 126, 34), "alert": (192, 57, 43), "cleanup": (26, 188, 156),
+    "mic": (88, 101, 242), "muted": (237, 66, 69), "volume": (46, 204, 113),
+    "palette": (235, 69, 158), "dice": (155, 89, 182), "health": (46, 204, 113),
+    "folder": (241, 196, 15), "mail": (52, 152, 219), "link": (26, 188, 156),
+    "caps": (149, 165, 166), "announce": (230, 126, 34), "role": (155, 89, 182),
+    "bolt": (254, 231, 92), "support": (88, 101, 242), "transcript": (127, 140, 141),
+    "number": (52, 152, 219), "money": (46, 204, 113), "medal1": (243, 156, 18),
+    "medal2": (149, 165, 166), "medal3": (205, 127, 50), "wave": (241, 196, 15),
+    "live": (237, 66, 69), "waiting": (254, 231, 92), "online": (87, 242, 135),
+    "sprout": (46, 204, 113), "guardian": (39, 174, 96), "goldenleaf": (230, 126, 34),
+    "circle": (237, 66, 69), "square": (149, 165, 166), "draw": (52, 152, 219),
+    "maple": (230, 126, 34), "cooldown": (155, 89, 182), "music": (255, 45, 120),
 }
 
 
@@ -39,6 +53,15 @@ def canvas(color):
     d.rounded_rectangle([28, S - 150, S - 28, S - 28], radius=60,
                         fill=tuple(max(0, c - 45) for c in color) + (120,))
     d.rounded_rectangle([28, 28, S - 28, S - 28], radius=110, outline=(255, 255, 255, 90), width=8)
+    # Apple Liquid-Glass style specular highlight across the top
+    hl = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(hl).ellipse([70, -190, S - 70, 210], fill=(255, 255, 255, 70))
+    mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([28, 28, S - 28, S - 28], radius=110, fill=255)
+    hl.putalpha(Image.composite(hl.getchannel("A"), Image.new("L", (S, S), 0), mask))
+    img.alpha_composite(hl)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([40, 40, S - 40, S - 40], radius=100, outline=(255, 255, 255, 55), width=4)
     return img, d
 
 
@@ -205,6 +228,175 @@ def draw(name, d):
         d.ellipse([95, 95, S - 95, S - 95], outline=W, width=46)
         d.polygon([(190, 215), (250, 215), (335, 150), (335, 362), (250, 297), (190, 297)], fill=W)
         line(d, [(150, 362), (362, 150)], 46)
+    elif name == "ticket":
+        d.rounded_rectangle([85, 155, 427, 357], radius=35, fill=W)
+        for x in (85, 427):
+            d.ellipse([x - 42, c - 42, x + 42, c + 42], fill=COLORS["ticket"] + (255,))
+        for y in range(185, 340, 42):
+            d.ellipse([318, y, 342, y + 24], fill=COLORS["ticket"] + (255,))
+        f = ImageFont.truetype(FONT, 170)
+        d.text((205, c), "%", font=f, fill=COLORS["ticket"] + (255,), anchor="mm")
+    elif name in ("shield", "guardian"):
+        d.polygon([(c, 75), (405, 135), (405, 285), (c, 445), (107, 285), (107, 135)], fill=W)
+        if name == "shield":
+            line(d, [(180, 260), (238, 325), (340, 195)], 46, COLORS["shield"] + (255,))
+        else:
+            d.ellipse([c - 62, 175, c + 62, 330], fill=COLORS["guardian"] + (255,))
+            line(d, [(c, 330), (c, 385)], 30, COLORS["guardian"] + (255,))
+    elif name == "automod":
+        d.rounded_rectangle([105, 165, 407, 405], radius=60, fill=W)
+        line(d, [(c, 165), (c, 105)], 30); d.ellipse([c - 30, 65, c + 30, 125], fill=W)
+        for x in (185, 327):
+            d.ellipse([x - 34, 230, x + 34, 298], fill=COLORS["automod"] + (255,))
+        line(d, [(195, 350), (317, 350)], 28, COLORS["automod"] + (255,))
+        line(d, [(105, 285), (70, 285)], 34); line(d, [(407, 285), (442, 285)], 34)
+    elif name == "warning":
+        d.polygon([(c, 85), (435, 415), (77, 415)], fill=W)
+        d.rounded_rectangle([c - 17, 215, c + 17, 330], radius=14, fill=COLORS["warning"] + (255,))
+        d.ellipse([c - 19, 350, c + 19, 388], fill=COLORS["warning"] + (255,))
+    elif name == "success":
+        d.ellipse([90, 90, 422, 422], fill=W)
+        line(d, [(165, 265), (232, 335), (355, 180)], 52, COLORS["success"] + (255,))
+    elif name == "error":
+        d.ellipse([90, 90, 422, 422], fill=W)
+        line(d, [(185, 185), (327, 327)], 52, COLORS["error"] + (255,))
+        line(d, [(327, 185), (185, 327)], 52, COLORS["error"] + (255,))
+    elif name in ("timeout", "cooldown"):
+        if name == "timeout":
+            d.ellipse([95, 95, 417, 417], outline=W, width=44)
+            line(d, [(c, 160), (c, c), (335, 315)], 40)
+        else:
+            line(d, [(150, 100), (362, 100)], 40); line(d, [(150, 412), (362, 412)], 40)
+            d.polygon([(175, 100), (337, 100), (c, 256)], fill=W)
+            d.polygon([(175, 412), (337, 412), (c, 256)], fill=W)
+    elif name == "alert":
+        d.pieslice([135, 95, 377, 360], 180, 360, fill=W)
+        d.rectangle([135, 225, 377, 350], fill=W)
+        d.rounded_rectangle([105, 335, 407, 385], radius=24, fill=W)
+        d.ellipse([c - 38, 390, c + 38, 455], fill=W)
+        for a in (215, 270, 325):
+            x1 = c + 185 * math.cos(math.radians(a)); y1 = 240 + 185 * math.sin(math.radians(a))
+            x2 = c + 225 * math.cos(math.radians(a)); y2 = 240 + 225 * math.sin(math.radians(a))
+            line(d, [(x1, y1), (x2, y2)], 30)
+    elif name == "cleanup":
+        line(d, [(355, 85), (235, 285)], 42)
+        d.polygon([(235, 270), (140, 430), (330, 445), (300, 300)], fill=W)
+        for x in (185, 235, 285):
+            line(d, [(x, 360), (x - 25, 435)], 16, COLORS["cleanup"] + (255,))
+    elif name in ("mic", "muted"):
+        d.rounded_rectangle([c - 62, 80, c + 62, 300], radius=62, fill=W)
+        d.arc([c - 115, 175, c + 115, 385], 0, 180, fill=W, width=36)
+        line(d, [(c, 385), (c, 445)], 36); line(d, [(c - 75, 445), (c + 75, 445)], 32)
+        if name == "muted":
+            line(d, [(120, 405), (392, 115)], 46)
+            line(d, [(120, 405), (392, 115)], 26, COLORS["muted"] + (255,))
+    elif name == "volume":
+        d.polygon([(105, 215), (185, 215), (300, 130), (300, 382), (185, 297), (105, 297)], fill=W)
+        d.arc([285, 165, 425, 347], 300, 60, fill=W, width=38)
+        d.arc([315, 120, 475, 392], 300, 60, fill=W, width=32)
+    elif name == "palette":
+        d.ellipse([90, 90, 422, 422], fill=W)
+        for (x, y, col) in [(185, 185, (237, 66, 69)), (320, 170, (241, 196, 15)),
+                            (165, 310, (52, 152, 219)), (300, 330, (46, 204, 113))]:
+            d.ellipse([x - 42, y - 42, x + 42, y + 42], fill=col + (255,))
+        d.ellipse([345, 285, 425, 365], fill=COLORS["palette"] + (255,))
+    elif name == "dice":
+        d.rounded_rectangle([100, 100, 412, 412], radius=70, fill=W)
+        for (x, y) in [(175, 175), (337, 175), (c, c), (175, 337), (337, 337)]:
+            d.ellipse([x - 36, y - 36, x + 36, y + 36], fill=COLORS["dice"] + (255,))
+    elif name == "health":
+        d.polygon([(c, 430), (105, 245), (105, 160), (175, 105), (c, 175), (337, 105), (407, 160), (407, 245)], fill=W)
+        line(d, [(150, 265), (215, 265), (245, 205), (285, 320), (310, 265), (365, 265)], 30, COLORS["health"] + (255,))
+    elif name == "folder":
+        d.rounded_rectangle([80, 140, 245, 215], radius=28, fill=W)
+        d.rounded_rectangle([80, 185, 432, 400], radius=35, fill=W)
+        line(d, [(80, 250), (432, 250)], 18, COLORS["folder"] + (255,))
+    elif name == "mail":
+        d.rounded_rectangle([80, 140, 432, 380], radius=32, fill=W)
+        line(d, [(95, 165), (c, 300), (417, 165)], 34, COLORS["mail"] + (255,))
+    elif name == "link":
+        d.arc([95, 190, 300, 395], 90, 330, fill=W, width=46)
+        d.arc([212, 117, 417, 322], 270, 150, fill=W, width=46)
+        line(d, [(205, 307), (307, 205)], 40)
+    elif name == "caps":
+        text(d, "Aa", 250)
+    elif name == "announce":
+        d.polygon([(110, 215), (190, 215), (360, 120), (360, 392), (190, 297), (110, 297)], fill=W)
+        line(d, [(165, 297), (195, 425)], 44)
+        d.arc([345, 175, 460, 337], 300, 60, fill=W, width=34)
+    elif name == "role":
+        d.pieslice([85, 120, 427, 400], 0, 180, fill=W)
+        d.rectangle([85, 120, 427, 255], fill=W)
+        for x in (180, 332):
+            d.ellipse([x - 42, 205, x + 42, 265], fill=COLORS["role"] + (255,))
+    elif name == "bolt":
+        d.polygon([(300, 70), (140, 300), (235, 300), (205, 445), (380, 215), (280, 215)], fill=W)
+    elif name == "support":
+        d.rounded_rectangle([85, 175, 427, 410], radius=40, fill=W)
+        d.arc([185, 95, 327, 235], 180, 360, fill=W, width=38)
+        line(d, [(85, 285), (427, 285)], 20, COLORS["support"] + (255,))
+        d.rounded_rectangle([222, 255, 290, 320], radius=16, fill=COLORS["support"] + (255,))
+    elif name == "transcript":
+        d.rounded_rectangle([125, 85, 387, 427], radius=30, fill=W)
+        for y in (175, 245, 315):
+            line(d, [(175, y), (337, y)], 30, COLORS["transcript"] + (255,))
+        line(d, [(175, 380), (270, 380)], 30, COLORS["transcript"] + (255,))
+    elif name == "number":
+        text(d, "#", 330)
+    elif name == "money":
+        d.ellipse([90, 90, 422, 422], fill=W)
+        d.ellipse([125, 125, 387, 387], outline=COLORS["money"] + (255,), width=16)
+        f = ImageFont.truetype(FONT, 270)
+        d.text((c, c), "$", font=f, fill=COLORS["money"] + (255,), anchor="mm")
+    elif name in ("medal1", "medal2", "medal3"):
+        d.polygon([(175, 70), (245, 70), (c, 210)], fill=W)
+        d.polygon([(337, 70), (267, 70), (c, 210)], fill=(255, 255, 255, 170))
+        d.ellipse([125, 195, 387, 457], fill=W)
+        f = ImageFont.truetype(FONT, 190)
+        d.text((c, 330), name[-1], font=f, fill=COLORS[name] + (255,), anchor="mm")
+    elif name == "wave":
+        for x in (170, 235, 300, 360):
+            line(d, [(x, 300), (x, 140 if x in (235, 300) else 175)], 52)
+        d.rounded_rectangle([135, 265, 400, 450], radius=70, fill=W)
+        line(d, [(150, 330), (95, 255)], 52)
+    elif name in ("live", "waiting", "online"):
+        d.ellipse([105, 105, 407, 407], fill=W)
+        d.ellipse([160, 160, 352, 352], fill=COLORS[name] + (255,))
+        d.ellipse([205, 185, 265, 245], fill=(255, 255, 255, 200))
+    elif name == "sprout":
+        line(d, [(c, 445), (c, 265)], 38)
+        d.ellipse([105, 150, 265, 275], fill=W)
+        d.ellipse([247, 95, 417, 235], fill=W)
+        line(d, [(150, 445), (362, 445)], 34)
+    elif name in ("goldenleaf", "maple"):
+        pts = []
+        for i in range(41):
+            tt = i / 40
+            pts.append((130 + 285 * tt, 390 - 285 * tt - 120 * math.sin(math.pi * tt)))
+        for i in range(40, -1, -1):
+            tt = i / 40
+            pts.append((130 + 285 * tt + 120 * math.sin(math.pi * tt), 390 - 285 * tt))
+        d.polygon(pts, fill=W)
+        line(d, [(145, 380), (400, 125)], 24, COLORS[name] + (255,))
+        line(d, [(145, 380), (100, 435)], 30)
+        if name == "maple":
+            for (x2, y2) in [(215, 200), (300, 285), (215, 315)]:
+                line(d, [(c, c), (x2, y2)], 18, COLORS[name] + (255,))
+    elif name == "circle":
+        d.ellipse([100, 100, 412, 412], outline=W, width=54)
+    elif name == "square":
+        d.rounded_rectangle([110, 110, 402, 402], radius=40, outline=W, width=54)
+    elif name == "draw":
+        d.ellipse([85, 165, 300, 380], outline=W, width=44)
+        d.ellipse([212, 135, 427, 350], outline=(255, 255, 255, 190), width=44)
+        line(d, [(150, 430), (362, 430)], 34)
+    elif name == "music":
+        # double quaver: beam + two stems + two note heads
+        d.polygon([(205, 85), (385, 125), (385, 195), (205, 155)], fill=W)
+        line(d, [(205, 120), (205, 370)], 36)
+        line(d, [(385, 160), (385, 330)], 36)
+        d.ellipse([105, 330, 240, 435], fill=W)
+        d.ellipse([285, 290, 420, 395], fill=W)
     elif name == "home":
         d.polygon([(c, 85), (430, 270), (360, 270), (360, 430), (152, 430), (152, 270), (82, 270)], fill=W)
         d.rectangle([222, 320, 290, 430], fill=(149, 165, 166, 255))
