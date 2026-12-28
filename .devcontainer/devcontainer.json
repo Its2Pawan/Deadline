@@ -1,0 +1,13 @@
+{
+  "name": "Deadline Leafy Bot",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "postCreateCommand": "npm install && python3 -m pip install --user Pillow && python3 assets/generate_emojis.py",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint"
+      ]
+    }
+  },
+  "forwardPorts": []
+}

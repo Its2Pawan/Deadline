@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "discord.js": "^14.18.0",
+    "dotenv": "^16.4.5"
+  },
+  "description": "Clean-room Leafy-style Discord bot: Components V2 control panels, custom emoji tiles, setup wizard, join-to-create VCs, leaf economy, games, AFK, mute appeals. Slash + prefix + mention commands.",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "main": "src/index.js",
+  "name": "leafy-clone-bot",
+  "scripts": {
+    "start": "node src/index.js",
+    "start:shard": "node src/shard.js",
+    "deploy-commands": "node src/deploy-commands.js",
+    "emojis": "python3 assets/generate_emojis.py",
+    "check": "for f in src/*.js; do node --check $f || exit 1; done; echo syntax-ok",
+    "test": "node test/smoke.js"
+  },
+  "type": "commonjs",
+  "version": "2.0.0"
+}

@@ -1,0 +1,693 @@
+'use strict';
+require('dotenv').config();
+const {
+  Client, GatewayIntentBits, Partials, ModalBuilder, TextInputBuilder,
+  TextInputStyle, ActionRowBuilder, PermissionFlagsBits,
+} = require('discord.js');
+const db = require('./db');
+const logger = require('./logger');
+const queue = require('./queue');
+const { panel, ephemeral, btn, row, userSelectRow, selectRow, ok, err, ButtonStyle, THEME } = require('./components');
+const panels = require('./panels');
+const vc = require('./vc');
+const feat = require('./features');
+const { runWizard } = require('./setup');
+const emojis = require('./emojis');
+const { e } = emojis;
+
+/** Prefixes: `+` and `$` always work; PREFIX env adds a custom one. */
+const PREFIXES = [...new Set(['+', '$', process.env.PREFIX].filter(Boolean))];
+const startedAt = Date.now();
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMembers,
+  ],
+  partials: [Partials.Channel],
+});
+logger.attachClient(client);
+
+// ---------- Global error handling ----------
+process.on('unhandledRejection', (err) => logger.error('process', `unhandledRejection: ${err?.stack || err}`));
+process.on('uncaughtException', (err) => logger.error('process', `uncaughtException: ${err?.stack || err}`));
+client.on('error', (err) => logger.error('client', err.message));
+client.on('shardError', (err, id) => logger.error('client', `shard ${id}: ${err.message}`));
+client.on('warn', (msg) => logger.warn('client', msg));
+client.rest.on('rateLimited', (info) => logger.warn('ratelimit',
+  `${info.method} ${info.route} limited, retry after ${info.retryAfter}ms (global=${info.global})`));
+
+// ---------- Helpers ----------
+function modal(id, title, fieldId, label, placeholder, required = true, paragraph = false) {
+  return new ModalBuilder().setCustomId(id).setTitle(title).addComponents(
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId(fieldId).setLabel(label)
+        .setStyle(paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short)
+        .setPlaceholder(placeholder || '').setRequired(required).setMaxLength(paragraph ? 500 : 100),
+    ),
+  );
+}
+
+const stats = () => ({
+  tempVcs: Object.keys(db.data.tempVcs).length,
+  leaves: Object.values(db.data.users).reduce((a, u) => a + (u.leaves || 0), 0),
+});
+
+function healthPayload() {
+  const up = Math.floor((Date.now() - startedAt) / 1000);
+  const fmt = (s) => `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h ${Math.floor(s % 3600 / 60)}m ${s % 60}s`;
+  const mem = process.memoryUsage();
+  const q = queue.queueStats();
+  const em = emojis.status();
+  return ephemeral('💚 Leafy Health', [
+    `**Status:** online · **Uptime:** ${fmt(up)} · **Ping:** ${Math.round(client.ws.ping)}ms`,
+    `**Guilds:** ${client.guilds.cache.size} · **Shard:** ${client.shard ? client.shard.ids.join(',') : 'single process'}`,
+    `**Temp VCs:** ${stats().tempVcs} · **Users tracked:** ${Object.keys(db.data.users).length} · **Leaves:** ${stats().leaves}`,
+    `**Queue:** running ${q.running}/${q.concurrency} · waiting ${q.waiting} · done ${q.completed} · retried ${q.retried} · 429s ${q.rateLimited} · failed ${q.failed}`,
+    `**Custom emojis:** ${em.uploaded}/${em.total} uploaded${em.missing.length ? ` (unicode fallback: ${em.missing.join(', ')})` : ''}`,
+    `**Memory:** ${Math.round(mem.rss / 1048576)}MB RSS · **Node:** ${process.version}`,
+  ].join('\n'), [], { accent: THEME.leaf, footer: 'Slash, +prefix and @mention all work for every command' });
+}
+
+/** Pending drag requests: `${guildId}:${requesterId}` -> { destId, ownerId, expires } */
+const dragRequests = new Map();
+
+async function dragMe(member, target, channel) {
+  if (!member.voice.channel) throw new Error('Join a voice channel first, then drag.');
+  const dest = target.voice?.channel;
+  if (!dest) throw new Error('That user is not in a voice channel.');
+  if (dest.id === member.voice.channel.id) throw new Error('You are already in that VC.');
+  if (db.user(target.id).denyDrags && target.id !== member.id) {
+    throw new Error(`<@${target.id}> has drags denied.`);
+  }
+  const rec = vc.record(dest.id);
+  if (rec && rec.banned.includes(member.id)) throw new Error('You are banned from that VC.');
+  const needsApproval = rec && rec.locked && rec.ownerId !== member.id && !rec.permitted.includes(member.id);
+  if (!needsApproval) {
+    await queue.run(() => member.voice.setChannel(dest), { label: 'drag move' });
+    return `🧲 Dragged you into **${dest.name}**.`;
+  }
+  // Locked VC → owner accept/deny request panel in the drag channel (or here).
+  const cfg = db.guild(member.guild.id);
+  const postChannel = (cfg.dragChannelId
+    && await member.guild.channels.fetch(cfg.dragChannelId).catch(() => null)) || channel;
+  dragRequests.set(`${member.guild.id}:${member.id}`,
+    { destId: dest.id, ownerId: rec.ownerId, expires: Date.now() + 60000 });
+  const sent = await postChannel.send(panels.dragRequestPanel(member.id, rec.ownerId, dest.name));
+  setTimeout(() => {
+    dragRequests.delete(`${member.guild.id}:${member.id}`);
+    sent.delete().catch(() => {});
+  }, 60000).unref?.();
+  return `🧲 Drag request sent to <@${rec.ownerId}> for **${dest.name}** — waiting for Accept.`;
+}
+
+// ---------- Shared command core (slash / +prefix / $prefix / @mention) ----------
+/**
+ * ctx: { guild, member, user, channel, args:[], mentions:{users,channels,roles},
+ *        reply(payload), source }
+ * Every command is implemented once here; all three routes call it.
+ */
+async function executeCommand(ctx, cmd, sub, args) {
+  const { guild, member, user, channel } = ctx;
+  const reply = ctx.reply;
+  const cfg = db.guild(guild.id);
+  const isAdminUser = member.permissions.has(PermissionFlagsBits.ManageGuild);
+  const needAdmin = () => { if (!isAdminUser) throw new Error('Admins only (Manage Server).'); };
+
+  switch (cmd) {
+    case 'help': return reply(panels.helpPanel(args[0] || 'home'));
+    case 'health': return reply(healthPayload());
+    case 'panel': return reply(panels.mainPanel(guild, cfg, stats()));
+
+    case 'setup': {
+      needAdmin();
+      const action = (sub || 'view').toLowerCase();
+      if (action === 'wizard') {
+        const { notes } = await queue.run(() => runWizard(client, guild),
+          { key: `setup:${guild.id}`, label: 'setup wizard' });
+        logger.info('setup', `wizard run in ${guild.name}`, guild.id);
+        return reply(panels.setupSummaryPanel(guild, db.guild(guild.id), notes));
+      }
+      if (action === 'panel') {
+        await channel.send(panels.mainPanel(guild, cfg, stats()));
+        return reply(ok('Main control panel posted.'));
+      }
+      if (action === 'emojis') {
+        const r = await queue.run(() => emojis.syncEmojis(client, { force: true }),
+          { key: 'emojis', label: 'emoji sync' });
+        const st = emojis.status();
+        return reply(ok([
+          `🎨 Custom emojis: **${st.uploaded}/${st.total}** ready (${r.uploaded} new, ${r.reused} reused).`,
+          r.failed.length ? `Failed: ${r.failed.map((f) => `${f.name} (${f.error})`).join('; ')} — unicode fallback active for those.` : 'All buttons now use custom emoji + label.',
+          'Already-posted panels pick them up on Refresh / repost.',
+        ].join('\n')));
+      }
+      if (action === 'config') {
+        // args: key=value pairs from prefix, or pre-mapped object from slash
+        const map = {
+          name_template: 'vcNameTemplate', default_limit: 'defaultUserLimit',
+          default_bitrate: 'defaultBitrateKbps', max_vcs: 'maxTempVcs',
+          rename_cooldown: 'renameCooldownSec', auto_transfer: 'autoTransferMinutes',
+        };
+        const entries = ctx.configEntries || args.map((a) => a.split(/=(.+)/).slice(0, 2));
+        for (const [k, v] of entries) {
+          if (v == null || v === '') continue;
+          const field = map[k];
+          if (!field) throw new Error(`Unknown config key \`${k}\`. Keys: ${Object.keys(map).join(', ')}`);
+          cfg[field] = field === 'vcNameTemplate' ? String(v).slice(0, 90) : Number(v);
+        }
+        db.save();
+        return reply(panels.setupSummaryPanel(guild, cfg, ['✅ Config updated.']));
+      }
+      if (action === 'reset') {
+        db.data.guilds[guild.id] = {};
+        db.save();
+        return reply(ok('Leafy config cleared for this server (channels were left untouched). Run `/setup wizard` to rebuild.'));
+      }
+      if (['jtc', 'appeals', 'drops', 'logs'].includes(action)) {
+        const target = ctx.mentions.channels.first() || channel;
+        if (action === 'jtc') cfg.jtcChannelId = target.id;
+        if (action === 'appeals') cfg.appealChannelId = target.id;
+        if (action === 'drops') cfg.dropChannelId = target.id;
+        if (action === 'logs') cfg.logChannelId = target.id;
+        db.save();
+        return reply(panels.setupSummaryPanel(guild, cfg, [`✅ ${action} → <#${target.id}>`]));
+      }
+      return reply(panels.setupSummaryPanel(guild, cfg));
+    }
+
+    case 'vc': {
+      const action = (sub || 'panel').toLowerCase();
+      if (action === 'panel' || action === 'refresh') {
+        const { channel: vcChannel, rec, error } = vc.controlledVc(member);
+        if (error) throw new Error(error);
+        return reply(vc.panelPayload(vcChannel, rec, { ephemeral: ctx.source === 'slash' }));
+      }
+      if (action === 'info' || action === 'banlist') {
+        return reply(ephemeral('🎙️ VC Info', await vc.vcAction(client, member, action), [], { accent: THEME.vc }));
+      }
+      const mentioned = ctx.mentions.users.first();
+      let arg = mentioned?.id;
+      if (!arg) {
+        arg = ['bitrate', 'limit'].includes(action) ? Number(args[0]) : args.join(' ');
+      }
+      const result = await queue.run(() => vc.vcAction(client, member, action, arg),
+        { key: `vc:${member.voice.channelId || member.id}`, label: `vc ${action}` });
+      return reply(ok(result));
+    }
+    case 'lock': case 'unlock': case 'hide': case 'unhide': case 'claim':
+      return reply(ok(await vc.vcAction(client, member, cmd)));
+
+    case 'dragme': {
+      const targetUser = ctx.mentions.users.first();
+      if (!targetUser) throw new Error('Usage: `/dragme @user` · `+dragme @user` · `@Leafy dragme @user`');
+      const target = await guild.members.fetch(targetUser.id);
+      return reply(ok(await dragMe(member, target, channel)));
+    }
+    case 'denydrags': {
+      const u = db.user(user.id);
+      u.denyDrags = !u.denyDrags;
+      db.save();
+      return reply(ok(`Drags are now **${u.denyDrags ? 'denied 🚫' : 'allowed ✅'}** for your VC.`));
+    }
+    case 'afk': {
+      const reason = (args.join(' ') || 'AFK').slice(0, 120);
+      const u = db.user(user.id);
+      u.afk = { reason, since: Date.now(), mentions: [], oldNick: member.nickname };
+      db.save();
+      if (member.manageable && !member.displayName.startsWith('[AFK]')) {
+        await member.setNickname(`[AFK] ${member.displayName}`.slice(0, 32)).catch(() => {});
+      }
+      return reply(panels.afkPanel(user.id, u.afk));
+    }
+    case 'balance': case 'bal': {
+      const target = ctx.mentions.users.first() || user;
+      return reply(ephemeral('🍃 Balance', `<@${target.id}> has **${db.user(target.id).leaves} leaves**.`,
+        [row(btn('main:shop', 'Leaf Shop', ButtonStyle.Success, e('shop')),
+             btn('main:leaderboard', 'Leaderboard', ButtonStyle.Secondary, e('trophy')))],
+        { accent: THEME.leaf }));
+    }
+    case 'leaderboard': case 'lb': return reply(feat.leaderboardPayload(user.id));
+    case 'shop': return reply(feat.shopPayload(user.id, ctx.source === 'slash'));
+
+    case 'specialrole': {
+      if (!member.permissions.has(PermissionFlagsBits.ManageRoles)) throw new Error('Admins only (Manage Roles).');
+      const action = (sub || '').toLowerCase();
+      const targetUser = ctx.mentions.users.first();
+      const role = ctx.mentions.roles.first();
+      if (!targetUser || !role) throw new Error('Usage: `+specialrole give @user @role <hours>`');
+      if (role.managed || role.id === guild.id) throw new Error('Pick a normal assignable role.');
+      if (guild.members.me.roles.highest.position <= role.position) {
+        throw new Error('My highest role must be above that role.');
+      }
+      if (action === 'give') {
+        const hours = Math.min(720, Math.max(1, Number(args.find((a) => /^\d+$/.test(a))) || 24));
+        await feat.giveTempRole(guild, targetUser.id, role, hours, 'Special role');
+        return reply(ok(`<@${targetUser.id}> got **${role.name}** for ${hours}h.`));
+      }
+      const target = await guild.members.fetch(targetUser.id);
+      await target.roles.remove(role, 'Special role removed early');
+      db.data.tempRoles = db.data.tempRoles.filter(
+        (t) => !(t.guildId === guild.id && t.userId === targetUser.id && t.roleId === role.id));
+      db.save();
+      return reply(ok(`Removed **${role.name}** from <@${targetUser.id}>.`));
+    }
+
+    case 'tictactoe': case 'ttt': {
+      const opponent = ctx.mentions.users.first();
+      if (!opponent || opponent.bot || opponent.id === user.id) throw new Error('Challenge another human: `+tictactoe @user`');
+      const game = { x: user.id, o: opponent.id, board: Array(9).fill(null), turn: 'X' };
+      const sent = await channel.send(feat.tttPayload(game));
+      feat.games.set(sent.id, game);
+      if (ctx.source === 'slash') return reply(ok('🎮 Game started below.'));
+      return undefined;
+    }
+    case 'hostgame': {
+      const lobby = {
+        guildId: guild.id, channelId: channel.id, hostId: user.id,
+        players: [user.id], alive: [user.id], started: false,
+        title: args.join(' ') || 'Elimination Game',
+      };
+      const sent = await channel.send(feat.lobbyPayload(lobby));
+      db.data.lobbies[sent.id] = lobby;
+      db.save();
+      if (ctx.source === 'slash') return reply(ok('🎲 Lobby created below.'));
+      return undefined;
+    }
+    case 'appealpanel': {
+      needAdmin();
+      await channel.send(feat.appealPanelPayload());
+      return reply(ok('Appeal panel posted.'));
+    }
+    default:
+      throw new Error(`Unknown command \`${cmd}\`. Try \`/help\`, \`+help\` or \`@${client.user.username} help\`.`);
+  }
+}
+
+// ---------- Slash route ----------
+async function onSlash(i) {
+  const cmd = i.commandName;
+  const sub = i.options.getSubcommand?.(false) || null;
+  const mentions = { users: new Map(), channels: new Map(), roles: new Map() };
+  const userOpt = i.options.getUser?.('user');
+  if (userOpt) mentions.users.set(userOpt.id, userOpt);
+  const chanOpt = i.options.getChannel?.('channel');
+  if (chanOpt) mentions.channels.set(chanOpt.id, chanOpt);
+  const roleOpt = i.options.getRole?.('role');
+  if (roleOpt) mentions.roles.set(roleOpt.id, roleOpt);
+  mentions.users.first = () => [...mentions.users.values()][0];
+  mentions.channels.first = () => [...mentions.channels.values()][0];
+  mentions.roles.first = () => [...mentions.roles.values()][0];
+
+  const args = [];
+  for (const key of ['name', 'text', 'reason', 'title', 'page']) {
+    const v = i.options.getString?.(key);
+    if (v) args.push(v);
+  }
+  for (const key of ['kbps', 'users', 'hours']) {
+    const v = i.options.getInteger?.(key);
+    if (v != null) args.push(String(v));
+  }
+  const ctx = {
+    guild: i.guild, member: i.member, user: i.user, channel: i.channel,
+    mentions, source: 'slash',
+    reply: (payload) => i.reply(payload),
+  };
+  if (cmd === 'setup' && sub === 'config') {
+    ctx.configEntries = ['name_template', 'default_limit', 'default_bitrate',
+      'max_vcs', 'rename_cooldown', 'auto_transfer']
+      .map((k) => [k, i.options.getString?.(k) ?? i.options.getInteger?.(k)])
+      .filter(([, v]) => v != null);
+  }
+  if (cmd === 'setup' && sub === 'jtc') {
+    const cat = i.options.getChannel('category');
+    if (cat) db.guild(i.guild.id).jtcCategoryId = cat.id;
+  }
+  await executeCommand(ctx, cmd, sub, args);
+}
+
+// ---------- Prefix / mention route ----------
+function parsePrefix(message) {
+  const content = message.content.trim();
+  // @mention prefix: "<@id> command ..." or "<@!id> +command ..."
+  const mention = new RegExp(`^<@!?${client.user.id}>\\s*\\+?\\s*`).exec(content);
+  if (mention) return content.slice(mention[0].length);
+  for (const p of PREFIXES) {
+    if (content.startsWith(p) && content.length > p.length && !/\s/.test(content[p.length])) {
+      return content.slice(p.length);
+    }
+  }
+  return null;
+}
+
+async function onMessageCommand(message, body) {
+  const parts = body.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) {
+    return message.reply(panels.helpPanel('home')).catch(() => {});
+  }
+  const cmd = parts[0].toLowerCase();
+  const rest = parts.slice(1);
+  const SUB_COMMANDS = ['setup', 'vc', 'specialrole'];
+  let sub = null;
+  let args = rest;
+  if (SUB_COMMANDS.includes(cmd) && rest.length && !rest[0].startsWith('<@')) {
+    sub = rest[0].toLowerCase();
+    args = rest.slice(1);
+  }
+  // Strip mention tokens from args (they are in message.mentions).
+  args = args.filter((a) => !/^<@[!&#]?\d+>$/.test(a));
+  const ctx = {
+    guild: message.guild, member: message.member, user: message.author,
+    channel: message.channel, source: 'prefix',
+    mentions: {
+      users: message.mentions.users, channels: message.mentions.channels,
+      roles: message.mentions.roles,
+    },
+    reply: (payload) => message.reply(payload),
+  };
+  // message.mentions collections already have .first()
+  await executeCommand(ctx, cmd, sub, args);
+}
+
+// ---------- Buttons / selects / modals ----------
+async function onButton(i) {
+  const [ns, action] = i.customId.split(':');
+
+  if (ns === 'help') return i.update(panels.helpPanel(action));
+  if (ns === 'main') {
+    if (action === 'vc') {
+      const { channel, rec, error } = vc.controlledVc(i.member);
+      if (error) throw new Error(error);
+      return i.reply(vc.panelPayload(channel, rec, { ephemeral: true }));
+    }
+    if (action === 'shop') return i.reply(feat.shopPayload(i.user.id, true));
+    if (action === 'leaderboard') return i.reply(feat.leaderboardPayload(i.user.id));
+    if (action === 'balance') {
+      return i.reply(ephemeral('🍃 Balance', `You have **${db.user(i.user.id).leaves} leaves**.`));
+    }
+    if (action === 'afk') return i.showModal(modal('afkmodal', 'Set AFK', 'reason', 'AFK reason', 'brb', false));
+    if (action === 'games') return i.reply(panels.helpPanel('games'));
+    if (action === 'help') return i.reply(panels.helpPanel('home'));
+    if (action === 'panel') return i.reply(panels.mainPanel(i.guild, db.guild(i.guild.id), stats()));
+    if (action === 'denydrags') {
+      const u = db.user(i.user.id);
+      u.denyDrags = !u.denyDrags;
+      db.save();
+      return i.reply(ok(`Drags are now **${u.denyDrags ? 'denied 🚫' : 'allowed ✅'}**.`));
+    }
+  }
+
+  if (ns === 'vc') {
+    const needsUser = ['kick', 'ban', 'permit', 'transfer', 'unban'];
+    if (needsUser.includes(action)) {
+      return i.reply(ephemeral(`🎙️ ${action} user`, 'Pick a user:',
+        [userSelectRow(`vcselect:${action}`, `Select user to ${action}`)], { accent: THEME.vc }));
+    }
+    const needsValue = {
+      rename: 'New VC name', status: 'VC status text',
+      bitrate: 'Bitrate kbps (8-384)', limit: 'User limit (0-99)',
+    };
+    if (needsValue[action]) {
+      return i.showModal(modal(`vcmodal:${action}`, needsValue[action], 'value',
+        needsValue[action], '', action !== 'status'));
+    }
+    if (action === 'banlist' || action === 'info') {
+      return i.reply(ephemeral('🎙️ VC Info', await vc.vcAction(client, i.member, action),
+        [], { accent: THEME.vc }));
+    }
+    if (action === 'refresh') {
+      const { channel, rec, error } = vc.controlledVc(i.member);
+      if (error) throw new Error(error);
+      if (i.message.editable) await i.update(vc.panelPayload(channel, rec));
+      else await i.reply(vc.panelPayload(channel, rec, { ephemeral: true }));
+      return undefined;
+    }
+    const result = await vc.vcAction(client, i.member, action);
+    await i.reply(ok(result));
+    const { channel, rec } = vc.controlledVc(i.member);
+    if (channel && rec && i.message.editable) {
+      await i.message.edit(vc.panelPayload(channel, rec)).catch(() => {});
+    }
+    return undefined;
+  }
+
+  if (ns === 'dragreq') {
+    const [, verdict, requesterId] = i.customId.split(':');
+    const key = `${i.guild.id}:${requesterId}`;
+    const req = dragRequests.get(key);
+    if (!req || req.expires < Date.now()) return i.reply(err('This drag request expired.'));
+    if (i.user.id !== req.ownerId && !vc.isAdmin(i.member)) {
+      return i.reply(err('Only the VC owner or staff can answer this request.'));
+    }
+    dragRequests.delete(key);
+    if (verdict === 'deny') {
+      return i.update(panel('🧲 Drag Denied', `<@${requesterId}>'s drag request was denied by <@${i.user.id}>.`,
+        [], { accent: THEME.danger }));
+    }
+    const requester = await i.guild.members.fetch(requesterId).catch(() => null);
+    const dest = await i.guild.channels.fetch(req.destId).catch(() => null);
+    if (!requester?.voice.channel || !dest) {
+      return i.update(panel('🧲 Drag Failed', 'Requester left voice or the VC is gone.', [], { accent: THEME.danger }));
+    }
+    await queue.run(() => requester.voice.setChannel(dest), { label: 'drag accept move' });
+    return i.update(panel('🧲 Drag Accepted',
+      `<@${requesterId}> was dragged into **${dest.name}** by <@${i.user.id}>.`, [], { accent: THEME.leaf }));
+  }
+
+  if (ns === 'drop' && action === 'claim') {
+    const amount = feat.claimDrop(i.message.id, i.user.id);
+    if (!amount) return i.reply(err('Too late — this drop was already claimed or expired.'));
+    return i.update(panel('🍃 Leaf Drop Claimed',
+      `<@${i.user.id}> claimed **${amount} leaves**! Balance: **${db.user(i.user.id).leaves} 🍃**`,
+      [], { accent: THEME.leaf }));
+  }
+
+  if (ns === 'ttt') {
+    const game = feat.games.get(i.message.id);
+    if (!game) return i.reply(err('This game has ended.'));
+    const idx = Number(action);
+    const mark = i.user.id === game.x ? 'X' : i.user.id === game.o ? 'O' : null;
+    if (!mark) return i.reply(err('You are not in this game.'));
+    if (feat.winner(game.board)) return i.reply(err('Game already finished.'));
+    if (game.turn !== mark) return i.reply(err('Not your turn.'));
+    if (game.board[idx]) return i.reply(err('That square is taken.'));
+    game.board[idx] = mark;
+    game.turn = mark === 'X' ? 'O' : 'X';
+    await i.update(feat.tttPayload(game));
+    if (feat.winner(game.board)) feat.games.delete(i.message.id);
+    return undefined;
+  }
+
+  if (ns === 'lobby') {
+    const lobby = db.data.lobbies[i.message.id];
+    if (!lobby) return i.reply(err('This lobby no longer exists.'));
+    const isHost = i.user.id === lobby.hostId;
+    if (action === 'join') {
+      if (lobby.started) return i.reply(err('Game already started.'));
+      if (!lobby.players.includes(i.user.id)) { lobby.players.push(i.user.id); lobby.alive.push(i.user.id); }
+    } else if (action === 'leave') {
+      if (isHost) return i.reply(err('Host cannot leave — use End.'));
+      lobby.players = lobby.players.filter((id) => id !== i.user.id);
+      lobby.alive = lobby.alive.filter((id) => id !== i.user.id);
+    } else if (action === 'start') {
+      if (!isHost) return i.reply(err('Only the host can start.'));
+      if (lobby.players.length < 2) return i.reply(err('Need at least 2 players.'));
+      lobby.started = true;
+    } else if (action === 'eliminate') {
+      if (!isHost) return i.reply(err('Only the host can eliminate.'));
+      if (!lobby.started) return i.reply(err('Start the game first.'));
+      if (lobby.alive.length <= 1) return i.reply(err('Only one player left.'));
+      return i.reply(ephemeral('💀 Eliminate', 'Pick who gets eliminated:',
+        [selectRow(`lobbyselect:${i.message.id}`, 'Choose a player…',
+          lobby.alive.map((id) => ({ value: id, label: `Player ${id.slice(-4)}`, description: `<@${id}>`, emoji: e('eliminate') })))],
+        { accent: THEME.game }));
+    } else if (action === 'end') {
+      if (!isHost) return i.reply(err('Only the host can end the game.'));
+      delete db.data.lobbies[i.message.id];
+      db.save();
+      return i.update(panel('🛑 Game Ended', `Host <@${lobby.hostId}> ended **${lobby.title}**.`, [], { accent: THEME.game }));
+    }
+    db.save();
+    return i.update(feat.lobbyPayload(lobby));
+  }
+
+  if (ns === 'appeal') {
+    const key = `${i.guild.id}:${i.user.id}`;
+    const appeal = db.data.appeals[key];
+    if (action === 'reason') {
+      const muted = i.member.voice?.serverMute;
+      return i.reply(ephemeral('📋 Mute Status', [
+        muted ? '🔇 You are currently **server-muted** in voice.' : '🔊 You are not server-muted right now.',
+        appeal ? `Appeal: **${appeal.status}** — “${appeal.reason}”` : 'No appeal on record.',
+      ].join('\n'), [], { accent: THEME.danger }));
+    }
+    if (action === 'claim') {
+      if (appeal?.status !== 'approved') {
+        return i.reply(err('No approved appeal to claim. Submit an appeal first.'));
+      }
+      if (!i.member.voice?.channel) return i.reply(err('Join a voice channel first, then claim.'));
+      await i.member.voice.setMute(false, 'Mute appeal approved — claimed').catch(() => {});
+      delete db.data.appeals[key];
+      db.save();
+      return i.reply(ok('🔓 Unmuted. Be nice in VC!'));
+    }
+    // open
+    if (!i.member.voice?.serverMute) {
+      return i.reply(err('You are not server-muted in voice right now, so there is nothing to appeal.'));
+    }
+    return i.showModal(modal('appealmodal', 'Voice mute appeal', 'reason',
+      'Why should you be unmuted?', 'Be honest and brief', true, true));
+  }
+
+  if (ns === 'appealreview') {
+    if (!i.member.permissions.has(PermissionFlagsBits.ModerateMembers)) {
+      return i.reply(err('Moderators only.'));
+    }
+    const [, verdict, userId] = i.customId.split(':');
+    const key = `${i.guild.id}:${userId}`;
+    const member = await i.guild.members.fetch(userId).catch(() => null);
+    if (verdict === 'approve') {
+      db.data.appeals[key] = { ...(db.data.appeals[key] || {}), status: 'approved', reviewedBy: i.user.id };
+      if (member?.voice?.channel) await member.voice.setMute(false, `Mute appeal approved by ${i.user.tag}`).catch(() => {});
+    } else {
+      db.data.appeals[key] = { ...(db.data.appeals[key] || {}), status: 'denied', reviewedBy: i.user.id };
+    }
+    db.save();
+    logger.info('appeal', `${verdict} for ${userId} by ${i.user.tag}`, i.guild.id);
+    return i.update(panel('🔇 Mute Appeal Reviewed',
+      `<@${userId}>'s appeal was **${verdict === 'approve' ? 'approved ✅ (unmuted if in VC, else claim via Unmute Me)' : 'denied ❌'}** by <@${i.user.id}>.`,
+      [], { accent: verdict === 'approve' ? THEME.leaf : THEME.danger }));
+  }
+  return undefined;
+}
+
+async function onSelect(i) {
+  const [ns, action] = i.customId.split(':');
+  if (ns === 'vcselect') {
+    const targetId = i.values[0];
+    const result = await vc.vcAction(client, i.member, action, targetId);
+    return i.update(ephemeral('🍃 Done', result, [], { accent: THEME.vc }));
+  }
+  if (ns === 'shop') {
+    const result = await feat.buyItem(i.guild, i.member, i.values[0]);
+    return i.update(feat.shopPayload(i.user.id, false));
+  }
+  if (ns === 'lobbyselect') {
+    const lobby = db.data.lobbies[action];
+    if (!lobby) return i.reply(err('This lobby no longer exists.'));
+    if (i.user.id !== lobby.hostId) return i.reply(err('Only the host can eliminate.'));
+    const victim = i.values[0];
+    lobby.alive = lobby.alive.filter((id) => id !== victim);
+    db.save();
+    const msg = await i.channel.messages.fetch(action).catch(() => null);
+    if (msg) await msg.edit(feat.lobbyPayload(lobby)).catch(() => {});
+    const left = lobby.alive.length === 1 ? `\n🏆 <@${lobby.alive[0]}> wins the game!` : '';
+    return i.update(ephemeral('💀 Elimination', `<@${victim}> was eliminated!${left}`, [], { accent: THEME.game }));
+  }
+  return undefined;
+}
+
+async function onModal(i) {
+  if (i.customId.startsWith('vcmodal:')) {
+    const value = i.fields.getTextInputValue('value')?.trim();
+    const action = i.customId.split(':')[1];
+    const arg = ['bitrate', 'limit'].includes(action) ? Number(value) : value;
+    return i.reply(ok(await vc.vcAction(client, i.member, action, arg)));
+  }
+  if (i.customId === 'afkmodal') {
+    const reason = (i.fields.getTextInputValue('reason')?.trim() || 'AFK').slice(0, 120);
+    const u = db.user(i.user.id);
+    u.afk = { reason, since: Date.now(), mentions: [], oldNick: i.member.nickname };
+    db.save();
+    return i.reply(panels.afkPanel(i.user.id, u.afk));
+  }
+  if (i.customId === 'appealmodal') {
+    const reason = i.fields.getTextInputValue('reason')?.trim() || '(no reason)';
+    const cfg = db.guild(i.guild.id);
+    const channelId = cfg.appealChannelId || process.env.APPEAL_CHANNEL_ID;
+    const channel = channelId ? await i.guild.channels.fetch(channelId).catch(() => null) : null;
+    if (!channel) throw new Error('Appeal channel not set. Ask an admin to run `/setup wizard`.');
+    db.data.appeals[`${i.guild.id}:${i.user.id}`] = { status: 'pending', reason, at: Date.now() };
+    db.save();
+    await channel.send(panels.appealReviewPanel(i.user.id, reason));
+    logger.info('appeal', `new appeal from ${i.user.tag}`, i.guild.id);
+    return i.reply(ok('Appeal sent to the moderators.'));
+  }
+  return undefined;
+}
+
+client.on('interactionCreate', async (interaction) => {
+  try {
+    if (interaction.isChatInputCommand()) return await onSlash(interaction);
+    if (interaction.isButton()) return await onButton(interaction);
+    if (interaction.isAnySelectMenu()) return await onSelect(interaction);
+    if (interaction.isModalSubmit()) return await onModal(interaction);
+  } catch (e) {
+    logger.error('interaction', `${interaction.commandName || interaction.customId}: ${e.message}`, interaction.guildId);
+    const payload = err(e.message || 'Something went wrong.');
+    if (interaction.deferred || interaction.replied) await interaction.followUp(payload).catch(() => {});
+    else await interaction.reply(payload).catch(() => {});
+  }
+  return undefined;
+});
+
+// ---------- Messages: AFK, drops, prefix/mention commands ----------
+client.on('messageCreate', async (message) => {
+  if (message.author.bot || !message.guild) return;
+  try {
+    const author = db.user(message.author.id);
+    const body = parsePrefix(message);
+    if (author.afk && body === null) {
+      const afk = author.afk;
+      author.afk = null;
+      db.save();
+      if (message.member?.manageable) {
+        await message.member.setNickname(afk.oldNick || null).catch(() => {});
+      }
+      message.reply(panels.welcomeBackPanel(message.author.id, afk))
+        .then((m) => setTimeout(() => m.delete().catch(() => {}), 15000)).catch(() => {});
+    }
+    for (const mentioned of message.mentions.users.values()) {
+      if (mentioned.id === message.author.id || mentioned.id === client.user.id) continue;
+      const u = db.data.users[mentioned.id];
+      if (u?.afk) {
+        u.afk.mentions = [...(u.afk.mentions || []), { by: message.author.id, url: message.url }].slice(-20);
+        db.save();
+        await message.reply(panels.afkMentionPanel(mentioned.id, u.afk)).catch(() => {});
+      }
+    }
+    await feat.maybeDrop(message).catch((e) => logger.warn('drop', e.message, message.guild.id));
+    if (body !== null) await onMessageCommand(message, body);
+  } catch (e) {
+    logger.error('message', e.message, message.guild.id);
+    await message.reply(panel('⚠️ Leafy', e.message || 'Something went wrong.', [], { accent: THEME.danger })).catch(() => {});
+  }
+});
+
+client.on('voiceStateUpdate', (oldState, newState) => {
+  queue.run(() => vc.onVoiceStateUpdate(oldState, newState),
+    { key: `voice:${newState.guild.id}:${newState.id}`, label: 'voice state' })
+    .catch((e) => logger.error('voice', e.message, newState.guild.id));
+});
+
+client.once('ready', async () => {
+  logger.info('ready', `🍃 Leafy online as ${client.user.tag} · prefixes ${PREFIXES.join(' ')} + @mention · guilds ${client.guilds.cache.size}`);
+  // Custom emojis: auto-upload application emojis, unicode fallback on failure.
+  const r = await queue.run(() => emojis.syncEmojis(client), { key: 'emojis', label: 'emoji sync' })
+    .catch((e) => ({ failed: [{ name: '*', error: e.message }] }));
+  if (r.skipped) logger.info('emoji', `auto-upload skipped (${r.skipped}); unicode fallback active`);
+  else logger.info('emoji', `custom emojis: ${r.uploaded} uploaded, ${r.reused} reused, ${r.failed.length} failed`);
+  if (r.failed.length) logger.warn('emoji', `failed: ${r.failed.map((f) => `${f.name}:${f.error}`).join('; ')}`);
+  feat.sweepTempRoles(client).catch(() => {});
+  setInterval(() => feat.sweepTempRoles(client).catch(() => {}), 60e3).unref?.();
+});
+
+if (!process.env.DISCORD_TOKEN) {
+  console.error('Missing DISCORD_TOKEN. Copy .env.example to .env and fill it in.');
+  process.exit(1);
+}
+client.login(process.env.DISCORD_TOKEN).catch((e) => {
+  logger.error('login', e.message);
+  process.exit(1);
+});
