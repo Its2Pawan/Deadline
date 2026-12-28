@@ -24,20 +24,28 @@ const MUSIC_COMMANDS = [
   'clear', 'grab', 'join', 'leave', 'loop', 'lyrics', 'nowplaying', 'pause',
   'play', 'previous', 'queue', 'radio', 'rejoin', 'remove', 'replay', 'resume',
   'search', 'seek', 'shuffle', 'similar', 'skip', 'sources', 'stop', 'volume',
+  'autoplay', '247',
 ];
 const FILTER_COMMANDS = [
   '8d', 'bass', 'earrape', 'electronic', 'filterreset', 'nightcore', 'party',
   'pop', 'radiomode', 'rock', 'singing', 'slowed', 'soft', 'speed',
   'treblebass', 'vaporwave', 'enhance', 'filter', 'limiter', 'stabilizer',
 ];
-const ALIASES = { np: 'nowplaying', q: 'queue', dc: 'leave', disconnect: 'leave', vol: 'volume', p: 'play', s: 'skip' };
+const ALIASES = { np: 'nowplaying', q: 'queue', dc: 'leave', disconnect: 'leave', vol: 'volume', p: 'play', s: 'skip', '24/7': '247', stay: '247' };
 
 let kazagumo = null;
 let clientRef = null;
-/** guildId -> { radio:bool, filters:Set<string>, searchResults:Track[] } */
+/** guildId -> per-guild music state. np = THE single now-playing message. */
 const guildState = new Map();
 const state = (guildId) => {
-  if (!guildState.has(guildId)) guildState.set(guildId, { radio: false, filters: new Set(), searchResults: [] });
+  if (!guildState.has(guildId)) {
+    guildState.set(guildId, {
+      radio: false, autoplay: false, stay247: false,
+      filters: new Set(), searchResults: [],
+      npChannelId: null, npMessageId: null, npTrackKey: null,
+      npChain: Promise.resolve(), emptyTimer: null, lastErrorKey: null,
+    });
+  }
   return guildState.get(guildId);
 };
 
@@ -70,29 +78,38 @@ function attach(client) {
   kazagumo.shoukaku.on('disconnect', (name, count) => logger.warn('music', `Lavalink node ${name} disconnected, ${count} players moved`));
 
   kazagumo.on('playerStart', (player, track) => {
-    const channel = textChannel(player);
-    if (channel) channel.send(nowPlayingPayload(player, track, true)).catch(() => {});
+    const st = state(player.guildId);
+    if (st.emptyTimer) { clearTimeout(st.emptyTimer); st.emptyTimer = null; }
+    publishNowPlaying(player, track).catch(() => {});
   });
   kazagumo.on('playerEmpty', async (player) => {
     const st = state(player.guildId);
-    if (st.radio && player.queue.previous.length) {
+    if ((st.autoplay || st.radio) && player.queue.previous.length) {
       const last = player.queue.previous[player.queue.previous.length - 1];
       const added = await autoplaySimilar(player, last).catch(() => 0);
       if (added) return;
     }
-    const channel = textChannel(player);
-    if (channel) {
-      channel.send(ephemeral(`${eText('mic')} Queue Finished`,
-        'Queue khatam. `+play <song>` se naya gaana lagao, ya `+radio` on karo autoplay ke liye.',
-        [], { accent: THEME.muted })).catch(() => {});
-    }
-    setTimeout(() => {
+    // Queue finished: edit the SAME now-playing message, never a new embed.
+    await updateNowPlayingMessage(player, queueFinishedPayload(player)).catch(() => {});
+    if (st.stay247) return; // 24/7: VC me hi raho, destroy kabhi nahi
+    if (st.emptyTimer) clearTimeout(st.emptyTimer);
+    st.emptyTimer = setTimeout(() => {
       const p = kazagumo.getPlayer(player.guildId);
-      if (p && !p.playing && !p.queue.current) p.destroy().catch(() => {});
-    }, 120000).unref?.();
+      const s2 = state(player.guildId);
+      if (p && !s2.stay247 && !p.playing && !p.queue.current) {
+        clearNowPlaying(player.guildId).catch(() => {});
+        p.destroy().catch(() => {});
+      }
+    }, 120000);
+    st.emptyTimer.unref?.();
   });
   kazagumo.on('playerException', (player, data) => {
     logger.error('music', `track exception guild ${player.guildId}: ${data.exception?.message || 'unknown'}`, player.guildId);
+    // Duplicate guard: ek hi track ke liye error embed sirf ek baar.
+    const st = state(player.guildId);
+    const key = player.queue.current?.identifier || player.queue.current?.title || 'unknown';
+    if (st.lastErrorKey === key) return;
+    st.lastErrorKey = key;
     const channel = textChannel(player);
     if (channel) {
       channel.send(ephemeral(`${eText('warning')} Track Error`,
@@ -118,6 +135,90 @@ function attach(client) {
 function textChannel(player) {
   if (!clientRef || !player.textId) return null;
   return clientRef.channels.cache.get(player.textId) || null;
+}
+
+/**
+ * DUPLICATE-EMBED GUARD — per guild sirf EK now-playing message.
+ * Har publish ek serialized chain se guzarta hai (race me do send kabhi nahi),
+ * existing message edit hota hai; channel badla ho to purana delete karke
+ * naya banta hai; message delete ho gaya ho to fresh send hota hai.
+ */
+function trackKey(track) {
+  return track ? `${track.identifier || track.uri || track.title}` : null;
+}
+
+async function fetchNpMessage(st) {
+  if (!clientRef || !st.npChannelId || !st.npMessageId) return null;
+  const channel = clientRef.channels.cache.get(st.npChannelId);
+  if (!channel?.messages) return null;
+  return channel.messages.fetch(st.npMessageId).catch(() => null);
+}
+
+function queueFinishedPayload(player) {
+  const st = state(player.guildId);
+  return panel(`${eText('mic')} Queue Finished`, [
+    'Queue khatam ho gayi.',
+    '`+play <song>` se naya gaana lagao.',
+    `${eText('refresh')} Autoplay **${st.autoplay ? 'ON' : 'OFF'}** · ${eText('live')} 24/7 **${st.stay247 ? 'ON' : 'OFF'}**`,
+  ].join('\n'), [row(
+    btn('music:autoplay', `Autoplay ${st.autoplay ? 'ON' : 'OFF'}`, st.autoplay ? ButtonStyle.Success : ButtonStyle.Secondary, e('refresh')),
+    btn('music:247', `24/7 ${st.stay247 ? 'ON' : 'OFF'}`, st.stay247 ? ButtonStyle.Success : ButtonStyle.Secondary, e('live')),
+    btn('music:leave', 'Leave', ButtonStyle.Danger, e('leave')),
+  )], { accent: THEME.muted, footer: 'Music · Lavalink · +help music' });
+}
+
+/** Edit the single NP message in place; returns false if none exists. */
+async function updateNowPlayingMessage(player, payload) {
+  const st = state(player.guildId);
+  const run = async () => {
+    const msg = await fetchNpMessage(st);
+    if (!msg) { st.npMessageId = null; st.npChannelId = null; st.npTrackKey = null; return false; }
+    await msg.edit(payload).catch(() => { throw new Error('edit failed'); });
+    return true;
+  };
+  const result = st.npChain.then(run, run);
+  st.npChain = result.catch(() => {});
+  return result;
+}
+
+/** Publish now-playing: edit existing single message, else send exactly one. */
+async function publishNowPlaying(player, track) {
+  const st = state(player.guildId);
+  const channel = textChannel(player);
+  if (!channel) return null;
+  const payload = nowPlayingPayload(player, track, true);
+  const run = async () => {
+    const existing = await fetchNpMessage(st);
+    if (existing && st.npChannelId === channel.id) {
+      const edited = await existing.edit(payload).then(() => true).catch(() => false);
+      if (edited) { st.npTrackKey = trackKey(track); return existing; }
+      await existing.delete().catch(() => {}); // stale/broken: fresh single message
+    }
+    if (existing) await existing.delete().catch(() => {});
+    const sent = await channel.send(payload).catch(() => null);
+    if (sent) {
+      st.npChannelId = channel.id;
+      st.npMessageId = sent.id;
+      st.npTrackKey = trackKey(track);
+    }
+    return sent;
+  };
+  const result = st.npChain.then(run, run);
+  st.npChain = result.catch(() => {});
+  return result;
+}
+
+/** Delete the NP message and forget it (leave / destroy / timeout). */
+async function clearNowPlaying(guildId) {
+  const st = state(guildId);
+  const run = async () => {
+    const msg = await fetchNpMessage(st);
+    if (msg) await msg.delete().catch(() => {});
+    st.npChannelId = null; st.npMessageId = null; st.npTrackKey = null;
+  };
+  const result = st.npChain.then(run, run);
+  st.npChain = result.catch(() => {});
+  return result;
 }
 
 function requireKazagumo() {
@@ -150,7 +251,7 @@ function nowPlayingPayload(player, track, announce = false) {
     `**[${String(t.title).slice(0, 90)}](${t.uri || ''})**`,
     `${eText('mic')} ${t.author || 'Unknown artist'} · ${eText('link')} ${t.sourceName || 'lavalink'}`,
     `\`${fmt(pos)} ${bar} ${fmt(t.length)}\``,
-    `${eText('volume')} Volume **${player.volume}%** · ${eText('refresh')} Loop **${player.loop}** · ${eText('banlist')} Queue **${player.queue.size}**${st.radio ? ` · ${eText('live')} Radio **ON**` : ''}${player.paused ? ` · ${eText('waiting')} **Paused**` : ''}`,
+    `${eText('volume')} Volume **${player.volume}%** · ${eText('refresh')} Loop **${player.loop}** · ${eText('banlist')} Queue **${player.queue.size}**${st.autoplay ? ` · ${eText('refresh')} Autoplay **ON**` : ''}${st.stay247 ? ` · ${eText('live')} 24/7 **ON**` : ''}${st.radio ? ` · ${eText('live')} Radio **ON**` : ''}${player.paused ? ` · ${eText('waiting')} **Paused**` : ''}`,
     st.filters.size ? `${eText('palette')} Filters: ${[...st.filters].join(', ')}` : '',
     t.requester?.id ? `Requested by <@${t.requester.id}>` : '',
   ].filter(Boolean).join('\n');
@@ -166,6 +267,10 @@ function nowPlayingPayload(player, track, announce = false) {
     btn('music:volume-down', 'Vol -', ButtonStyle.Secondary, e('muted')),
     btn('music:volume-up', 'Vol +', ButtonStyle.Secondary, e('volume')),
     btn('music:leave', 'Leave', ButtonStyle.Danger, e('leave')),
+  ), row(
+    btn('music:autoplay', `Autoplay ${st.autoplay ? 'ON' : 'OFF'}`, st.autoplay ? ButtonStyle.Success : ButtonStyle.Secondary, e('refresh')),
+    btn('music:247', `24/7 ${st.stay247 ? 'ON' : 'OFF'}`, st.stay247 ? ButtonStyle.Success : ButtonStyle.Secondary, e('live')),
+    btn('music:nowplaying', 'Refresh', ButtonStyle.Secondary, e('info')),
   )];
   const payload = panel(`${eText('mic')} ${announce ? 'Now Playing' : 'Now Playing'}`, lines, rows,
     { accent: THEME.vc, thumbnail: t.thumbnail || undefined, footer: 'Music · Lavalink · +help music' });
@@ -275,7 +380,9 @@ async function playQuery(ctx, query) {
   player.queue.add(track);
   if (!player.playing && !player.paused) {
     await player.play();
-    return nowPlayingPayload(player, track);
+    // Now-playing panel playerStart se EK hi message me aayega — yahan
+    // payload return karne se duplicate embed banta tha, isliye sirf ok.
+    return ok(`${eText('start')} Playing **[${String(track.title).slice(0, 80)}](${track.uri || ''})**`);
   }
   return ok(`${eText('join')} Queue me add: **[${String(track.title).slice(0, 80)}](${track.uri || ''})** \`${fmt(track.length)}\` · position **#${player.queue.size}**`);
 }
@@ -378,8 +485,11 @@ async function handleCommand(ctx, rawCmd, args) {
     case 'leave': {
       const player = requirePlayer(ctx);
       await requireSameVc(ctx, player);
-      state(ctx.guild.id).radio = false;
-      state(ctx.guild.id).filters.clear();
+      const st = state(ctx.guild.id);
+      st.radio = false; st.autoplay = false; st.stay247 = false;
+      st.filters.clear();
+      if (st.emptyTimer) { clearTimeout(st.emptyTimer); st.emptyTimer = null; }
+      await clearNowPlaying(ctx.guild.id).catch(() => {});
       await player.destroy();
       return reply(ok(`${eText('leave')} Music band, VC leave kar diya.`));
     }
@@ -438,8 +548,9 @@ async function handleCommand(ctx, rawCmd, args) {
       const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       player.queue.clear();
       state(ctx.guild.id).radio = false;
+      state(ctx.guild.id).autoplay = false;
       player.skip();
-      return reply(ok(`${eText('end')} Music stop, queue clear.`));
+      return reply(ok(`${eText('end')} Music stop, queue clear.${state(ctx.guild.id).stay247 ? ' 24/7 ON hai, VC me rahunga.' : ''}`));
     }
     case 'clear': {
       const player = requirePlayer(ctx); await requireSameVc(ctx, player);
@@ -453,7 +564,34 @@ async function handleCommand(ctx, rawCmd, args) {
     }
     case 'nowplaying': {
       const player = requirePlayer(ctx);
-      return reply(nowPlayingPayload(player));
+      if (!player.queue.current) throw userError('Abhi kuch play nahi ho raha. `+play <song>` lagao.');
+      player.setTextChannel(ctx.channel.id);
+      await publishNowPlaying(player, player.queue.current);
+      return reply(ok(`${eText('music')} Now-playing panel update ho gaya — duplicate nahi banega, ek hi message edit hota hai.`));
+    }
+    case 'autoplay': {
+      const player = await ensurePlayer(ctx);
+      await requireSameVc(ctx, player);
+      const st = state(ctx.guild.id);
+      const arg = (args[0] || '').toLowerCase();
+      st.autoplay = arg === 'on' ? true : arg === 'off' ? false : !st.autoplay;
+      if (st.autoplay && !player.queue.current && !player.queue.size) {
+        const seed = player.queue.previous[player.queue.previous.length - 1];
+        const added = await autoplaySimilar(player, seed || { title: query || 'top hindi hits', author: '' });
+        if (!added) { st.autoplay = false; throw userError('Autoplay ke liye tracks nahi mile. `+play <song>` pehle lagao.'); }
+      }
+      if (player.queue.current) publishNowPlaying(player, player.queue.current).catch(() => {});
+      return reply(ok(`${eText('refresh')} Autoplay **${st.autoplay ? 'ON' : 'OFF'}**.${st.autoplay ? ' Queue khatam hote hi similar gaane auto lagenge.' : ''}`));
+    }
+    case '247': {
+      const player = await ensurePlayer(ctx);
+      await requireSameVc(ctx, player);
+      const st = state(ctx.guild.id);
+      const arg = (args[0] || '').toLowerCase();
+      st.stay247 = arg === 'on' ? true : arg === 'off' ? false : !st.stay247;
+      if (st.stay247 && st.emptyTimer) { clearTimeout(st.emptyTimer); st.emptyTimer = null; }
+      if (player.queue.current) publishNowPlaying(player, player.queue.current).catch(() => {});
+      return reply(ok(`${eText('live')} 24/7 **${st.stay247 ? 'ON' : 'OFF'}**.${st.stay247 ? ` Bot <#${player.voiceId}> me hi rahega, queue khatam hone par bhi leave nahi karega.` : ' Queue khatam hone ke 2 minute baad bot leave karega.'}`));
     }
     case 'volume': {
       const player = requirePlayer(ctx); await requireSameVc(ctx, player);
@@ -621,7 +759,24 @@ async function handleComponent(i) {
   switch (action) {
     case 'pause': player.pause(!player.paused); break;
     case 'skip': player.skip(); break;
-    case 'stop': player.queue.clear(); state(i.guild.id).radio = false; player.skip(); break;
+    case 'stop': player.queue.clear(); state(i.guild.id).radio = false; state(i.guild.id).autoplay = false; player.skip(); break;
+    case 'autoplay': {
+      const st = state(i.guild.id);
+      st.autoplay = !st.autoplay;
+      if (st.autoplay && !player.queue.current && !player.queue.size) {
+        const seed = player.queue.previous[player.queue.previous.length - 1];
+        const added = await autoplaySimilar(player, seed || { title: 'top hindi hits', author: '' }).catch(() => 0);
+        if (!added) st.autoplay = false;
+      }
+      break;
+    }
+    case '247': {
+      const st = state(i.guild.id);
+      st.stay247 = !st.stay247;
+      if (st.stay247 && st.emptyTimer) { clearTimeout(st.emptyTimer); st.emptyTimer = null; }
+      break;
+    }
+    case 'nowplaying': break; // sirf panel refresh
     case 'clear': player.queue.clear(); break;
     case 'shuffle': if (player.queue.size > 1) player.queue.shuffle(); break;
     case 'loop': player.setLoop(player.loop === 'none' ? 'track' : player.loop === 'track' ? 'queue' : 'none'); break;
@@ -632,20 +787,32 @@ async function handleComponent(i) {
       if (prev) await player.play(prev);
       break;
     }
-    case 'leave':
-      state(i.guild.id).radio = false;
+    case 'leave': {
+      const st = state(i.guild.id);
+      st.radio = false; st.autoplay = false; st.stay247 = false;
+      if (st.emptyTimer) { clearTimeout(st.emptyTimer); st.emptyTimer = null; }
+      await clearNowPlaying(i.guild.id).catch(() => {});
       await player.destroy();
       await i.reply(ok(`${eText('leave')} Music band, VC leave kar diya.`));
       return true;
+    }
     case 'queue':
       await i.reply(queuePayload(player));
       return true;
     default: return false;
   }
-  // Refresh the panel in place when possible.
+  // Refresh the panel in place; clicked message hi THE now-playing message hai.
+  const st = state(i.guild.id);
+  if (i.message?.id && i.channel?.id) {
+    st.npChannelId = i.channel.id;
+    st.npMessageId = i.message.id;
+  }
   const current = kazagumo.getPlayer(i.guild.id)?.queue.current;
   if (current && i.message?.editable) {
+    st.npTrackKey = trackKey(current);
     await i.update(nowPlayingPayload(player, current)).catch(() => i.reply(ok(`${eText('success')} Done.`)));
+  } else if (i.message?.editable && (action === 'stop' || action === 'autoplay' || action === '247')) {
+    await i.update(queueFinishedPayload(player)).catch(() => i.reply(ok(`${eText('success')} Done.`)));
   } else {
     await i.reply(ok(`${eText('success')} Done.`));
   }
@@ -664,6 +831,6 @@ function status() {
 
 module.exports = {
   attach, handleCommand, handleComponent, isMusicCommand, status, resolveVoiceId,
-  MUSIC_COMMANDS, FILTER_COMMANDS, FILTERS, fmt, parseSeek,
+  MUSIC_COMMANDS, FILTER_COMMANDS, FILTERS, fmt, parseSeek, publishNowPlaying, clearNowPlaying, state,
   get kazagumo() { return kazagumo; },
 };

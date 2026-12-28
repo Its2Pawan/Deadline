@@ -221,7 +221,7 @@ function helpPages() {
     `**${eText('mic')} Voice** — join ${eText('join')} Create VC, control it from the interface tiles.`,
     `**${eText('leaf')} Leaves** — chat drops, shop temporary roles, leaderboard.`,
     `**${eText('games')} Games** — tic-tac-toe + elimination lobbies.`,
-    `**${eText('music')} Music** — Lavalink player, 24 commands + 20 filters. \`+help music\``,
+    `**${eText('music')} Music** — Lavalink player, 26 commands + 20 filters. \`+help music\``,
     `**${eText('setup')} Admin** — one-command setup wizard + config.`,
     '',
     'Every command works 3 ways: \`/slash\`, \`+prefix\`, \`@Deadline command\`.',
@@ -246,7 +246,7 @@ function helpPages() {
     '\`/afk [reason]\` — mentions are collected while you are away.',
     'Voice-muted? Use the unmute panel to appeal.',
   ].join('\n')],
-  music: [`${eText('music')} Music Commands (24)`, [
+  music: [`${eText('music')} Music Commands (26)`, [
     'Use `+<command>` to execute any command below.',
     '> `+clear` · `+grab` · `+join` · `+leave`',
     '> `+loop` · `+lyrics` · `+nowplaying` · `+pause`',
@@ -254,6 +254,7 @@ function helpPages() {
     '> `+rejoin` · `+remove` · `+replay` · `+resume`',
     '> `+search` · `+seek` · `+shuffle` · `+similar`',
     '> `+skip` · `+sources` · `+stop` · `+volume`',
+    '> `+autoplay` · `+247` (24/7 VC stay)',
     '',
     `**${eText('palette')} Filter Commands (20)**`,
     '> `+8d` · `+bass` · `+earrape` · `+electronic`',
