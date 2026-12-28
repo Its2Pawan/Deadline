@@ -1,6 +1,6 @@
 'use strict';
 /**
- * All Leafy UI panels in one place — Components V2 containers only,
+ * All Deadline UI panels in one place — Components V2 containers only,
  * no embeds, no accent colour on buttons (container accent carries the theme).
  */
 const db = require('./db');
@@ -16,7 +16,8 @@ const age = (ts) => {
 };
 
 // ---------------- Main control panel ----------------
-function mainPanel(guild, cfg, stats = {}) {
+function mainPanel(guild, cfg, stats = {}, client) {
+  const botName = client?.user?.username || guild?.members?.me?.user?.username || 'Deadline';
   const lines = [
     'Join the **➕ Create VC** channel to get your own temporary voice channel,',
     'then control it from the interface panel — lock, hide, kick, ban, permit and more.',
@@ -27,7 +28,7 @@ function mainPanel(guild, cfg, stats = {}) {
       + (cfg.dragChannelId ? ` · Drag <#${cfg.dragChannelId}>` : '')
       + (cfg.unmuteChannelId ? ` · Unmute <#${cfg.unmuteChannelId}>` : ''),
   ];
-  return panel('🍃 Leafy Control Panel', lines.join('\n'), [
+  return panel(`🍃 ${botName} Control Panel`, lines.join('\n'), [
     row(btn('main:vc', 'My VC Panel', ButtonStyle.Primary, e('panel')),
         btn('main:shop', 'Leaf Shop', ButtonStyle.Success, e('shop')),
         btn('main:leaderboard', 'Leaderboard', ButtonStyle.Secondary, e('trophy'))),
@@ -38,7 +39,7 @@ function mainPanel(guild, cfg, stats = {}) {
     accent: THEME.leaf,
     banner: BANNER(),
     thumbnail: guild?.iconURL?.() || undefined,
-    footer: 'Leafy · custom VCs · leaf economy · games · mute appeals',
+    footer: 'Deadline · custom VCs · leaf economy · games · mute appeals',
   });
 }
 
@@ -127,7 +128,9 @@ function shopPanel(userId, shop, isEphemeral = false) {
 
 // ---------------- Leaderboard ----------------
 function leaderboardPanel(viewerId) {
-  const entries = Object.entries(db.data.users).sort((a, b) => b[1].leaves - a[1].leaves);
+  const entries = Object.entries(db.data.users)
+    .map(([id]) => [id, db.user(id)]) // normalize legacy/NaN balances
+    .sort((a, b) => b[1].leaves - a[1].leaves);
   const top = entries.slice(0, 10);
   const medals = ['🥇', '🥈', '🥉'];
   const max = top[0]?.[1].leaves || 0;
@@ -213,20 +216,20 @@ function lobbyPanel(lobby) {
 
 // ---------------- Help (category nav) ----------------
 const HELP_PAGES = {
-  home: ['🍃 Leafy Help', [
+  home: ['🍃 Deadline Help', [
     '**🎙️ Voice** — join ➕ Create VC, control it from the interface tiles.',
     '**🍃 Leaves** — chat drops, shop temporary roles, leaderboard.',
     '**🎮 Games** — tic-tac-toe + elimination lobbies.',
     '**🛠️ Admin** — one-command setup wizard + config.',
     '',
-    'Every command works 3 ways: `/slash`, `+prefix`, `@Leafy command`.',
+    'Every command works 3 ways: `/slash`, `+prefix`, `@Deadline command`.',
     'Pick a category below.',
   ].join('\n')],
   vc: ['🎙️ Voice Commands', [
     '`/vc panel|lock|unlock|hide|unhide|claim|info|banlist`',
     '`/vc kick|ban|unban|permit|transfer @user`',
     '`/vc rename|status|bitrate|limit <value>`',
-    '`+vc <action> [@user|value]` · `+lock` `+claim` · `@Leafy vc lock`',
+    '`+vc <action> [@user|value]` · `+lock` `+claim` · `@Deadline vc lock`',
     '`/dragme @user` · `/denydrags`',
     '',
     'Rename has a cooldown. Owner leaves → anyone inside can `/vc claim`.',
@@ -259,7 +262,7 @@ function helpPanel(page = 'home') {
         btn('help:leaves', 'Leaves', ButtonStyle.Success, e('leaf')),
         btn('help:games', 'Games', ButtonStyle.Secondary, e('games')),
         btn('help:admin', 'Admin', ButtonStyle.Secondary, e('setup'))),
-  ], { accent: THEME.leaf, footer: 'Leafy clone · Components V2 UI' });
+  ], { accent: THEME.leaf, footer: 'Deadline clone · Components V2 UI' });
 }
 
 // ---------------- Setup summary ----------------
@@ -276,7 +279,7 @@ function setupSummaryPanel(guild, cfg, notes = []) {
     `**Empty-delete grace:** ${cfg.emptyDeleteDelaySec}s · **Auto-transfer:** ${cfg.autoTransferMinutes ? `${cfg.autoTransferMinutes}m` : 'off (manual claim)'}`,
     ...notes.map((n) => `\n${n}`),
   ];
-  return ephemeral('🛠️ Leafy Setup', lines.join('\n'), [
+  return ephemeral('🛠️ Deadline Setup', lines.join('\n'), [
     row(btn('main:panel', 'Main Panel', ButtonStyle.Primary, e('panel')),
         btn('help:admin', 'Admin', ButtonStyle.Secondary, e('setup'))),
   ], { accent: THEME.admin, thumbnail: guild?.iconURL?.() || undefined });

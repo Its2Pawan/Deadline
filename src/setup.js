@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Setup wizard — one command builds the whole Leafy infra:
+ * Setup wizard — one command builds the whole Deadline infra:
  *   📁 🍁 Custom VCs (category)
  *   ├─ 🎛️ interface   (read-only, VC control panel posted)
  *   ├─ 🧲 drag        (drag panel posted)
@@ -14,6 +14,7 @@ const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const db = require('./db');
 const panels = require('./panels');
 const { syncEmojis } = require('./emojis');
+const { userError } = require('./errors');
 
 async function findOrCreate(guild, { id, name, type, parent, overwrites, topic }) {
   if (id) {
@@ -25,7 +26,7 @@ async function findOrCreate(guild, { id, name, type, parent, overwrites, topic }
   if (byName) return { channel: byName, created: false };
   const channel = await guild.channels.create({
     name, type, parent, topic, permissionOverwrites: overwrites,
-    reason: 'Leafy setup wizard',
+    reason: 'Deadline setup wizard',
   });
   return { channel, created: true };
 }
@@ -36,7 +37,7 @@ async function runWizard(client, guild, { forcePanels = false } = {}) {
     PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ModerateMembers];
   const missing = needed.filter((p) => !me.permissions.has(p));
   if (missing.length) {
-    throw new Error('I need **Manage Channels, Move Members, Manage Roles, Moderate Members** to run setup. '
+    throw userError('I need **Manage Channels, Move Members, Manage Roles, Moderate Members** to run setup. '
       + 'Move my role up and grant those, then retry `/setup wizard`.');
   }
 

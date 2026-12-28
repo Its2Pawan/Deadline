@@ -3,6 +3,7 @@ const db = require('./db');
 const { panel, btn, row, ButtonStyle, THEME } = require('./components');
 const panels = require('./panels');
 const { e } = require('./emojis');
+const { userError } = require('./errors');
 
 // ---------- Shop (temporary roles) ----------
 const SHOP = [
@@ -17,17 +18,34 @@ function shopPayload(userId, isEphemeral = false) {
 
 async function buyItem(guild, member, itemId) {
   const item = SHOP.find((i) => i.id === itemId);
-  if (!item) throw new Error('Unknown shop item.');
-  const u = db.user(member.id);
-  if (u.leaves < item.price) throw new Error(`You need ${item.price} 🍃, you have ${u.leaves} 🍃.`);
-  let role = guild.roles.cache.find((r) => r.name === item.name);
+  if (!item) throw userError('Unknown shop item.');
+  const u = db.user(member.id); // normalized: never NaN/undefined
+  if (u.leaves < item.price) {
+    throw userError(`You need ${item.price} 🍃, you have ${u.leaves} 🍃.`);
+  }
+  // Check we can actually grant the role BEFORE charging anything.
+  const me = guild.members.me;
+  if (!me?.permissions.has('ManageRoles')) {
+    throw userError('I need the **Manage Roles** permission to sell shop roles. Ask an admin.');
+  }
+  let role = guild.roles.cache.find((r) => r.name === item.name && !r.managed);
+  if (role && me.roles.highest.position <= role.position) {
+    throw userError(`My highest role must be above **${item.name}** to grant it. Ask an admin.`);
+  }
   if (!role) role = await guild.roles.create({ name: item.name, color: item.color, reason: 'Leaf shop temporary role' });
-  await member.roles.add(role, 'Leaf shop purchase');
+  await member.roles.add(role, 'Leaf shop purchase'); // throws -> no charge
   u.leaves -= item.price;
-  db.data.tempRoles.push({
-    guildId: guild.id, userId: member.id, roleId: role.id,
-    expiresAt: Date.now() + item.hours * 3600e3, label: item.name,
-  });
+  // Re-buying the same role extends its expiry instead of stacking records
+  // (a stacked early record would strip the role while a later one is live).
+  const existing = db.data.tempRoles.find(
+    (t) => t.guildId === guild.id && t.userId === member.id && t.roleId === role.id);
+  if (existing) existing.expiresAt = Math.max(existing.expiresAt, Date.now()) + item.hours * 3600e3;
+  else {
+    db.data.tempRoles.push({
+      guildId: guild.id, userId: member.id, roleId: role.id,
+      expiresAt: Date.now() + item.hours * 3600e3, label: item.name,
+    });
+  }
   db.save();
   return `You bought **${item.name}** for ${item.hours}h. Balance: **${u.leaves} 🍃**`;
 }
@@ -35,10 +53,15 @@ async function buyItem(guild, member, itemId) {
 async function giveTempRole(guild, userId, role, hours, label) {
   const member = await guild.members.fetch(userId);
   await member.roles.add(role, label || 'Temporary special role');
-  db.data.tempRoles.push({
-    guildId: guild.id, userId, roleId: role.id,
-    expiresAt: Date.now() + hours * 3600e3, label: label || role.name,
-  });
+  const existing = db.data.tempRoles.find(
+    (t) => t.guildId === guild.id && t.userId === userId && t.roleId === role.id);
+  if (existing) existing.expiresAt = Math.max(existing.expiresAt, Date.now()) + hours * 3600e3;
+  else {
+    db.data.tempRoles.push({
+      guildId: guild.id, userId, roleId: role.id,
+      expiresAt: Date.now() + hours * 3600e3, label: label || role.name,
+    });
+  }
   db.save();
 }
 
