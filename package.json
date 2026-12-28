@@ -1,9 +1,10 @@
 {
   "dependencies": {
     "discord.js": "^14.18.0",
-    "dotenv": "^16.4.5"
+    "dotenv": "^16.4.5",
+    "kazagumo": "^3.4.3"
   },
-  "description": "Clean-room Leafy-style Discord bot: Components V2 control panels, custom emoji tiles, setup wizard, join-to-create VCs, leaf economy, games, AFK, mute appeals. Slash + prefix + mention commands.",
+  "description": "Clean-room Deadline-style Discord bot: Components V2 control panels, custom emoji tiles, setup wizard, join-to-create VCs, leaf economy, games, AFK, mute appeals. Slash + prefix + mention commands.",
   "engines": {
     "node": ">=18"
   },

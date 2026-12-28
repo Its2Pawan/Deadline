@@ -18,6 +18,8 @@ const automod = require('./automod');
 const autorole = require('./autorole');
 const ticket = require('./ticket');
 const menus = require('./menus');
+const music = require('./music');
+const logs = require('./logs');
 const { userError, isUserError } = require('./errors');
 const {
   isExpiredInteraction, replyOrEdit, updateOrEdit, deferEphemeral, respondError,
@@ -34,11 +36,13 @@ const client = new Client({
     GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration,
   ],
-  partials: [Partials.Channel],
+  partials: [Partials.Channel, Partials.Message, Partials.GuildMember],
 });
 logger.attachClient(client);
 antinuke.attach(client);
 autorole.attach(client);
+logs.attach(client);
+music.attach(client);
 
 // ---------- Global error handling ----------
 process.on('unhandledRejection', (err) => logger.error('process', `unhandledRejection: ${err?.stack || err}`));
@@ -77,6 +81,7 @@ function healthPayload() {
     `**Temp VCs:** ${stats().tempVcs} · **Users tracked:** ${Object.keys(db.data.users).length} · **Leaves:** ${stats().leaves}`,
     `**Queue:** running ${q.running}/${q.concurrency} · waiting ${q.waiting} · done ${q.completed} · retried ${q.retried} · 429s ${q.rateLimited} · failed ${q.failed}`,
     `**Custom emojis:** ${em.uploaded}/${em.total} uploaded${em.missing.length ? ` (missing: ${em.missing.join(', ')})` : ''}`,
+    `**Music:** Lavalink ${music.status().host} · ${music.status().connected ? 'connected' : music.status().configured ? 'connecting' : 'LAVALINK_PASSWORD not set'} · players ${music.status().players}`,
     `**Memory:** ${Math.round(mem.rss / 1048576)}MB RSS · **Node:** ${process.version}`,
   ].join('\n'), [], { accent: THEME.leaf, footer: 'Slash, +prefix and @mention all work for every command' });
 }
@@ -176,12 +181,29 @@ async function executeCommand(ctx, cmd, sub, args) {
         db.save();
         return reply(ok('Deadline config cleared for this server (channels were left untouched). Run \`/setup wizard\` to rebuild.'));
       }
-      if (['jtc', 'appeals', 'drops', 'logs'].includes(action)) {
+      if (action === 'logs') {
+        const mode = (args[0] || '').toLowerCase();
+        if (mode === 'auto') {
+          const r = logs.autoSetup(guild);
+          const lines = logs.viewLines(guild);
+          if (r.missing.length) lines.push(`\n${eText('warning')} Nahi mile: **${r.missing.join(', ')}** — Staff category me \`${r.missing[0]}-log\` naam ka channel banao, ya \`+setup logs #channel\` se single fallback set karo.`);
+          else lines.push(`\n${eText('success')} Saare per-type logs Staff channels me set ho gaye.`);
+          return reply(ephemeral(`${eText('banlist')} Per-Type Logs`, lines.join('\n'), [], { accent: THEME.admin }));
+        }
+        if (mode === 'view' || !ctx.mentions.channels.first()) {
+          return reply(ephemeral(`${eText('banlist')} Per-Type Logs`,
+            [...logs.viewLines(guild), '', '`+setup logs auto` — naam se Staff channels auto-set', '`+setup logs #channel` — single fallback log channel'].join('\n'),
+            [], { accent: THEME.admin }));
+        }
+        cfg.logChannelId = ctx.mentions.channels.first().id;
+        db.save();
+        return reply(ok(`${eText('success')} Fallback log channel → <#${cfg.logChannelId}>. Per-type ke liye \`+setup logs auto\` chalao.`));
+      }
+      if (['jtc', 'appeals', 'drops'].includes(action)) {
         const target = ctx.mentions.channels.first() || channel;
         if (action === 'jtc') cfg.jtcChannelId = target.id;
         if (action === 'appeals') cfg.appealChannelId = target.id;
         if (action === 'drops') cfg.dropChannelId = target.id;
-        if (action === 'logs') cfg.logChannelId = target.id;
         db.save();
         return reply(panels.setupSummaryPanel(guild, cfg, [`${eText('success')} ${action} → <#${target.id}>`]));
       }
@@ -343,8 +365,15 @@ async function executeCommand(ctx, cmd, sub, args) {
       needAdmin();
       return reply(menus.adminMenuPayload(guild, cfg));
     }
-    default:
+    case 'music': {
+      return reply(panels.helpPanel('music'));
+    }
+    default: {
+      if (music.isMusicCommand(cmd)) {
+        return music.handleCommand(ctx, cmd, args);
+      }
       throw userError(`Unknown command \`${cmd}\`. Try \`/help\`, \`+help\` or \`@${client.user.username} help\`.`);
+    }
   }
 }
 
@@ -439,6 +468,7 @@ async function onMessageCommand(message, body) {
 
 // ---------- Buttons / selects / modals ----------
 async function onButton(i) {
+  if (i.customId.startsWith('music:')) return music.handleComponent(i);
   if (i.customId === 'ticket:open') return ticket.openTicket(i);
   if (i.customId === 'ticket:claim') return ticket.claimTicket(i);
   if (i.customId === 'ticket:close') return ticket.closeTicket(i);
@@ -642,6 +672,7 @@ async function onButton(i) {
 }
 
 async function onSelect(i) {
+  if (i.customId === 'musicsearch') return music.handleComponent(i);
   if (await menus.handleMenuSelect(i)) return undefined;
   const [ns, action] = i.customId.split(':');
   if (ns === 'vcselect') {

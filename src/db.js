@@ -26,6 +26,8 @@ const guildDefaults = () => ({
   antinuke: { enabled: true, threshold: 3, windowSec: 30, whitelist: [] },
   automod: { enabled: true, disabledRules: [] },
   ticket: { categoryId: null, panelChannelId: null, logChannelId: null, counter: 0 },
+  // per-type logs (Staff channels): mod/channel/role/voice/message/member/server
+  logs: { mod: null, channel: null, role: null, voice: null, message: null, member: null, server: null },
 });
 
 const defaults = () => ({
