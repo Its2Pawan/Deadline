@@ -16,13 +16,16 @@ const guildDefaults = () => ({
   defaultBitrateKbps: 64,
   maxTempVcs: 50,               // per guild safety cap
   createCooldownSec: 10,        // per user, anti-spam JTC hopping
-  renameCooldownSec: 300,       // Leafy-style rename cooldown
+  renameCooldownSec: 300,       // Deadline-style rename cooldown
   emptyDeleteDelaySec: 15,      // grace period before empty VC is deleted
   autoTransferMinutes: 0,       // 0 = manual /vc claim only
   banListCap: 25,
   permitListCap: 25,
   // economy
   dropChance: null,             // null = env DROP_CHANCE / 0.02
+  antinuke: { enabled: true, threshold: 3, windowSec: 30, whitelist: [] },
+  automod: { enabled: true, disabledRules: [] },
+  ticket: { categoryId: null, panelChannelId: null, logChannelId: null, counter: 0 },
 });
 
 const defaults = () => ({
@@ -31,7 +34,8 @@ const defaults = () => ({
   users: {},       // userId -> { leaves, denyDrags, afk:{reason,since,mentions:[],oldNick}|null }
   tempRoles: [],   // { guildId, userId, roleId, expiresAt, label }
   lobbies: {},     // messageId -> { guildId, channelId, hostId, players:[], alive:[], started, title }
-  appeals: {},     // `${guildId}:${userId}` -> { status: pending|approved|denied, reason, at, reviewedBy }
+  appeals: {},
+  tickets: {},     // channelId -> { guildId, userId, claimedBy, openedAt }     // `${guildId}:${userId}` -> { status: pending|approved|denied, reason, at, reviewedBy }
 });
 
 let data = defaults();
@@ -60,8 +64,17 @@ function guild(id) {
   return data.guilds[id];
 }
 function user(id) {
-  if (!data.users[id]) data.users[id] = { leaves: 0, denyDrags: false, afk: null };
-  return data.users[id];
+  if (!data.users[id] || typeof data.users[id] !== 'object') {
+    data.users[id] = { leaves: 0, denyDrags: false, afk: null };
+  }
+  const u = data.users[id];
+  // Old/partial records may lack leaves or hold NaN/strings; a NaN balance
+  // breaks shop checks (`NaN < price` is false, so purchases "succeed").
+  const leaves = Math.floor(Number(u.leaves));
+  u.leaves = Number.isFinite(leaves) && leaves > 0 ? leaves : 0;
+  u.denyDrags = Boolean(u.denyDrags);
+  if (u.afk != null && typeof u.afk !== 'object') u.afk = null;
+  return u;
 }
 
 module.exports = { data, save, guild, user, guildDefaults, FILE };

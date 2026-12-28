@@ -8,13 +8,13 @@ const vcSub = (name, description, extra) => {
 const userOpt = (s) => s.addUserOption((o) => o.setName('user').setDescription('Target user').setRequired(true));
 
 const commands = [
-  new SlashCommandBuilder().setName('help').setDescription('Show all Leafy commands')
+  new SlashCommandBuilder().setName('help').setDescription('Show all Deadline commands')
     .addStringOption((o) => o.setName('page').setDescription('Help category')
       .addChoices({ name: 'Voice', value: 'vc' }, { name: 'Leaves', value: 'leaves' },
         { name: 'Games', value: 'games' }, { name: 'Admin', value: 'admin' })),
   new SlashCommandBuilder().setName('health').setDescription('Bot health: uptime, ping, queue, emojis'),
-  new SlashCommandBuilder().setName('panel').setDescription('Show the Leafy main control panel'),
-  new SlashCommandBuilder().setName('setup').setDescription('Configure Leafy for this server')
+  new SlashCommandBuilder().setName('panel').setDescription('Show the Deadline main control panel'),
+  new SlashCommandBuilder().setName('setup').setDescription('Configure Deadline for this server')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((s) => s.setName('jtc').setDescription('Set the join-to-create voice channel')
       .addChannelOption((o) => o.setName('channel').setDescription('Join-to-create VC').setRequired(true).addChannelTypes(ChannelType.GuildVoice))
@@ -33,7 +33,7 @@ const commands = [
       .addIntegerOption((o) => o.setName('max_vcs').setDescription('Max temp VCs in this server').setMinValue(1).setMaxValue(500))
       .addIntegerOption((o) => o.setName('rename_cooldown').setDescription('Rename cooldown seconds').setMinValue(0).setMaxValue(3600))
       .addIntegerOption((o) => o.setName('auto_transfer').setDescription('Auto-transfer minutes after owner leaves (0=off)').setMinValue(0).setMaxValue(120)))
-    .addSubcommand((s) => s.setName('reset').setDescription('Clear Leafy config for this server (channels stay)'))
+    .addSubcommand((s) => s.setName('reset').setDescription('Clear Deadline config for this server (channels stay)'))
     .addSubcommand((s) => s.setName('logs').setDescription('Set Discord log channel (warn/error logs)')
       .addChannelOption((o) => o.setName('channel').setDescription('Log channel').setRequired(true).addChannelTypes(ChannelType.GuildText)))
     .addSubcommand((s) => s.setName('view').setDescription('View current setup')),
@@ -78,6 +78,25 @@ const commands = [
   new SlashCommandBuilder().setName('hostgame').setDescription('Host an elimination lobby game')
     .addStringOption((o) => o.setName('title').setDescription('Game title').setMaxLength(60)),
   new SlashCommandBuilder().setName('appealpanel').setDescription('Post the voice-mute appeal panel (admin)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('antinuke').setDescription('Antinuke protection (admin)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((s) => s.setName('on').setDescription('Enable antinuke'))
+    .addSubcommand((s) => s.setName('off').setDescription('Disable antinuke'))
+    .addSubcommand((s) => s.setName('whitelist').setDescription('Whitelist a user').addUserOption((o) => o.setName('user').setDescription('User').setRequired(true)))
+    .addSubcommand((s) => s.setName('view').setDescription('View antinuke config')),
+  new SlashCommandBuilder().setName('automod').setDescription('Automod 75 rules (admin)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((s) => s.setName('on').setDescription('Enable automod'))
+    .addSubcommand((s) => s.setName('off').setDescription('Disable automod'))
+    .addSubcommand((s) => s.setName('rules').setDescription('List all 75 rules'))
+    .addSubcommand((s) => s.setName('view').setDescription('View automod config')),
+  new SlashCommandBuilder().setName('ticket').setDescription('Ticket system')
+    .addSubcommand((s) => s.setName('setup').setDescription('Setup ticket panel (admin)'))
+    .addSubcommand((s) => s.setName('open').setDescription('Open a ticket'))
+    .addSubcommand((s) => s.setName('close').setDescription('Close this ticket'))
+    .addSubcommand((s) => s.setName('claim').setDescription('Claim this ticket (staff)')),
+  new SlashCommandBuilder().setName('admin').setDescription('Admin menu (setup/automod/antinuke/ticket)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
 ];
 

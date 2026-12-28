@@ -13,6 +13,14 @@ const vc = require('./vc');
 const feat = require('./features');
 const { runWizard } = require('./setup');
 const emojis = require('./emojis');
+const antinuke = require('./antinuke');
+const automod = require('./automod');
+const ticket = require('./ticket');
+const menus = require('./menus');
+const { userError, isUserError } = require('./errors');
+const {
+  isExpiredInteraction, replyOrEdit, updateOrEdit, deferEphemeral, respondError,
+} = require('./interactions');
 const { e } = emojis;
 
 /** Prefixes: `+` and `$` always work; PREFIX env adds a custom one. */
@@ -23,11 +31,12 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
-    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration,
   ],
   partials: [Partials.Channel],
 });
 logger.attachClient(client);
+antinuke.attach(client);
 
 // ---------- Global error handling ----------
 process.on('unhandledRejection', (err) => logger.error('process', `unhandledRejection: ${err?.stack || err}`));
@@ -60,7 +69,7 @@ function healthPayload() {
   const mem = process.memoryUsage();
   const q = queue.queueStats();
   const em = emojis.status();
-  return ephemeral('💚 Leafy Health', [
+  return ephemeral('💚 Deadline Health', [
     `**Status:** online · **Uptime:** ${fmt(up)} · **Ping:** ${Math.round(client.ws.ping)}ms`,
     `**Guilds:** ${client.guilds.cache.size} · **Shard:** ${client.shard ? client.shard.ids.join(',') : 'single process'}`,
     `**Temp VCs:** ${stats().tempVcs} · **Users tracked:** ${Object.keys(db.data.users).length} · **Leaves:** ${stats().leaves}`,
@@ -74,15 +83,15 @@ function healthPayload() {
 const dragRequests = new Map();
 
 async function dragMe(member, target, channel) {
-  if (!member.voice.channel) throw new Error('Join a voice channel first, then drag.');
+  if (!member.voice.channel) throw userError('Join a voice channel first, then drag.');
   const dest = target.voice?.channel;
-  if (!dest) throw new Error('That user is not in a voice channel.');
-  if (dest.id === member.voice.channel.id) throw new Error('You are already in that VC.');
+  if (!dest) throw userError('That user is not in a voice channel.');
+  if (dest.id === member.voice.channel.id) throw userError('You are already in that VC.');
   if (db.user(target.id).denyDrags && target.id !== member.id) {
-    throw new Error(`<@${target.id}> has drags denied.`);
+    throw userError(`<@${target.id}> has drags denied.`);
   }
   const rec = vc.record(dest.id);
-  if (rec && rec.banned.includes(member.id)) throw new Error('You are banned from that VC.');
+  if (rec && rec.banned.includes(member.id)) throw userError('You are banned from that VC.');
   const needsApproval = rec && rec.locked && rec.ownerId !== member.id && !rec.permitted.includes(member.id);
   if (!needsApproval) {
     await queue.run(() => member.voice.setChannel(dest), { label: 'drag move' });
@@ -113,12 +122,12 @@ async function executeCommand(ctx, cmd, sub, args) {
   const reply = ctx.reply;
   const cfg = db.guild(guild.id);
   const isAdminUser = member.permissions.has(PermissionFlagsBits.ManageGuild);
-  const needAdmin = () => { if (!isAdminUser) throw new Error('Admins only (Manage Server).'); };
+  const needAdmin = () => { if (!isAdminUser) throw userError('Admins only (Manage Server).'); };
 
   switch (cmd) {
     case 'help': return reply(panels.helpPanel(args[0] || 'home'));
     case 'health': return reply(healthPayload());
-    case 'panel': return reply(panels.mainPanel(guild, cfg, stats()));
+    case 'panel': return reply(panels.mainPanel(guild, cfg, stats(), client));
 
     case 'setup': {
       needAdmin();
@@ -130,7 +139,7 @@ async function executeCommand(ctx, cmd, sub, args) {
         return reply(panels.setupSummaryPanel(guild, db.guild(guild.id), notes));
       }
       if (action === 'panel') {
-        await channel.send(panels.mainPanel(guild, cfg, stats()));
+        await channel.send(panels.mainPanel(guild, cfg, stats(), client));
         return reply(ok('Main control panel posted.'));
       }
       if (action === 'emojis') {
@@ -154,7 +163,7 @@ async function executeCommand(ctx, cmd, sub, args) {
         for (const [k, v] of entries) {
           if (v == null || v === '') continue;
           const field = map[k];
-          if (!field) throw new Error(`Unknown config key \`${k}\`. Keys: ${Object.keys(map).join(', ')}`);
+          if (!field) throw userError(`Unknown config key \`${k}\`. Keys: ${Object.keys(map).join(', ')}`);
           cfg[field] = field === 'vcNameTemplate' ? String(v).slice(0, 90) : Number(v);
         }
         db.save();
@@ -163,7 +172,7 @@ async function executeCommand(ctx, cmd, sub, args) {
       if (action === 'reset') {
         db.data.guilds[guild.id] = {};
         db.save();
-        return reply(ok('Leafy config cleared for this server (channels were left untouched). Run `/setup wizard` to rebuild.'));
+        return reply(ok('Deadline config cleared for this server (channels were left untouched). Run `/setup wizard` to rebuild.'));
       }
       if (['jtc', 'appeals', 'drops', 'logs'].includes(action)) {
         const target = ctx.mentions.channels.first() || channel;
@@ -181,16 +190,20 @@ async function executeCommand(ctx, cmd, sub, args) {
       const action = (sub || 'panel').toLowerCase();
       if (action === 'panel' || action === 'refresh') {
         const { channel: vcChannel, rec, error } = vc.controlledVc(member);
-        if (error) throw new Error(error);
+        if (error) throw userError(error);
         return reply(vc.panelPayload(vcChannel, rec, { ephemeral: ctx.source === 'slash' }));
       }
       if (action === 'info' || action === 'banlist') {
         return reply(ephemeral('🎙️ VC Info', await vc.vcAction(client, member, action), [], { accent: THEME.vc }));
       }
-      const userActions = ['kick', 'ban', 'unban', 'permit', 'transfer']; // only these take a mentioned user as arg
-      const mentioned = [...ctx.mentions.users.values()].find((u) => u.id !== client.user.id);
-      let arg = userActions.includes(action) ? (mentioned?.id || args[0])
-        : ['bitrate', 'limit'].includes(action) ? Number(args[0]) : args.join(' ');
+      const USER_ACTIONS = ['kick', 'ban', 'unban', 'permit', 'transfer'];
+      const mentioned = USER_ACTIONS.includes(action)
+        ? [...ctx.mentions.users.values()].find((u) => u.id !== client.user.id)
+        : null;
+      let arg = mentioned?.id;
+      if (!arg) {
+        arg = ['bitrate', 'limit'].includes(action) ? Number(args[0]) : args.join(' ');
+      }
       const result = await queue.run(() => vc.vcAction(client, member, action, arg),
         { key: `vc:${member.voice.channelId || member.id}`, label: `vc ${action}` });
       return reply(ok(result));
@@ -200,7 +213,7 @@ async function executeCommand(ctx, cmd, sub, args) {
 
     case 'dragme': {
       const targetUser = ctx.mentions.users.first();
-      if (!targetUser) throw new Error('Usage: `/dragme @user` · `+dragme @user` · `@Leafy dragme @user`');
+      if (!targetUser) throw userError('Usage: `/dragme @user` · `+dragme @user` · `@Deadline dragme @user`');
       const target = await guild.members.fetch(targetUser.id);
       return reply(ok(await dragMe(member, target, channel)));
     }
@@ -215,10 +228,11 @@ async function executeCommand(ctx, cmd, sub, args) {
       const u = db.user(user.id);
       u.afk = { reason, since: Date.now(), mentions: [], oldNick: member.nickname };
       db.save();
+      const sent = reply(panels.afkPanel(user.id, u.afk)); // ack first (public panel)
       if (member.manageable && !member.displayName.startsWith('[AFK]')) {
-        await member.setNickname(`[AFK] ${member.displayName}`.slice(0, 32)).catch(() => {});
+        member.setNickname(`[AFK] ${member.displayName}`.slice(0, 32)).catch(() => {});
       }
-      return reply(panels.afkPanel(user.id, u.afk));
+      return sent;
     }
     case 'balance': case 'bal': {
       const target = ctx.mentions.users.first() || user;
@@ -231,14 +245,14 @@ async function executeCommand(ctx, cmd, sub, args) {
     case 'shop': return reply(feat.shopPayload(user.id, ctx.source === 'slash'));
 
     case 'specialrole': {
-      if (!member.permissions.has(PermissionFlagsBits.ManageRoles)) throw new Error('Admins only (Manage Roles).');
+      if (!member.permissions.has(PermissionFlagsBits.ManageRoles)) throw userError('Admins only (Manage Roles).');
       const action = (sub || '').toLowerCase();
       const targetUser = ctx.mentions.users.first();
       const role = ctx.mentions.roles.first();
-      if (!targetUser || !role) throw new Error('Usage: `+specialrole give @user @role <hours>`');
-      if (role.managed || role.id === guild.id) throw new Error('Pick a normal assignable role.');
+      if (!targetUser || !role) throw userError('Usage: `+specialrole give @user @role <hours>`');
+      if (role.managed || role.id === guild.id) throw userError('Pick a normal assignable role.');
       if (guild.members.me.roles.highest.position <= role.position) {
-        throw new Error('My highest role must be above that role.');
+        throw userError('My highest role must be above that role.');
       }
       if (action === 'give') {
         const hours = Math.min(720, Math.max(1, Number(args.find((a) => /^\d+$/.test(a))) || 24));
@@ -255,7 +269,7 @@ async function executeCommand(ctx, cmd, sub, args) {
 
     case 'tictactoe': case 'ttt': {
       const opponent = ctx.mentions.users.first();
-      if (!opponent || opponent.bot || opponent.id === user.id) throw new Error('Challenge another human: `+tictactoe @user`');
+      if (!opponent || opponent.bot || opponent.id === user.id) throw userError('Challenge another human: `+tictactoe @user`');
       const game = { x: user.id, o: opponent.id, board: Array(9).fill(null), turn: 'X' };
       const sent = await channel.send(feat.tttPayload(game));
       feat.games.set(sent.id, game);
@@ -279,8 +293,37 @@ async function executeCommand(ctx, cmd, sub, args) {
       await channel.send(feat.appealPanelPayload());
       return reply(ok('Appeal panel posted.'));
     }
+    case 'antinuke': {
+      needAdmin();
+      cfg.antinuke = cfg.antinuke || { enabled: true, threshold: 3, windowSec: 30, whitelist: [] };
+      const a = (sub || 'view').toLowerCase();
+      if (a === 'on') cfg.antinuke.enabled = true;
+      if (a === 'off') cfg.antinuke.enabled = false;
+      if (a === 'whitelist') { const u = ctx.mentions.users.first(); if (u && !cfg.antinuke.whitelist.includes(u.id)) cfg.antinuke.whitelist.push(u.id); }
+      db.save();
+      return reply(ok(`🛡️ Antinuke ${cfg.antinuke.enabled ? 'ON' : 'OFF'} · threshold ${cfg.antinuke.threshold}/${cfg.antinuke.windowSec}s · whitelist ${cfg.antinuke.whitelist.length}`));
+    }
+    case 'automod': {
+      needAdmin();
+      cfg.automod = cfg.automod || { enabled: true, disabledRules: [] };
+      const a = (sub || 'view').toLowerCase();
+      if (a === 'on') cfg.automod.enabled = true;
+      if (a === 'off') cfg.automod.enabled = false;
+      db.save();
+      if (a === 'rules') return reply(ok(automod.RULES.map((r) => `${r.id} · ${r.category} · ${r.action}`).join('\n').slice(0, 3900)));
+      return reply(ok(`🤖 Automod ${cfg.automod.enabled ? 'ON' : 'OFF'} · ${automod.RULES.length} rules · owner ping = 1 min timeout`));
+    }
+    case 'ticket': {
+      const a = (sub || 'open').toLowerCase();
+      if (a === 'setup') { needAdmin(); await ticket.setupTicket(guild, channel); return reply(ok('🎫 Ticket panel setup done.')); }
+      throw userError('Use the ticket panel buttons, or `/ticket setup` (admin).');
+    }
+    case 'admin': {
+      needAdmin();
+      return reply(menus.adminMenuPayload(guild, cfg));
+    }
     default:
-      throw new Error(`Unknown command \`${cmd}\`. Try \`/help\`, \`+help\` or \`@${client.user.username} help\`.`);
+      throw userError(`Unknown command \`${cmd}\`. Try \`/help\`, \`+help\` or \`@${client.user.username} help\`.`);
   }
 }
 
@@ -308,10 +351,14 @@ async function onSlash(i) {
     const v = i.options.getInteger?.(key);
     if (v != null) args.push(String(v));
   }
+  // Slow commands (wizard, VC overwrites, role grants, channel posts)
+  // must ack within ~3s or Discord kills the token: defer first.
+  const SLOW = ['setup', 'vc', 'dragme', 'specialrole', 'tictactoe', 'hostgame', 'appealpanel', 'ticket', 'antinuke', 'automod', 'admin'];
+  if (SLOW.includes(cmd)) await deferEphemeral(i);
   const ctx = {
     guild: i.guild, member: i.member, user: i.user, channel: i.channel,
     mentions, source: 'slash',
-    reply: (payload) => i.reply(payload),
+    reply: (payload) => replyOrEdit(i, payload),
   };
   if (cmd === 'setup' && sub === 'config') {
     ctx.configEntries = ['name_template', 'default_limit', 'default_bitrate',
@@ -347,7 +394,7 @@ async function onMessageCommand(message, body) {
   }
   const cmd = parts[0].toLowerCase();
   const rest = parts.slice(1);
-  const SUB_COMMANDS = ['setup', 'vc', 'specialrole'];
+  const SUB_COMMANDS = ['setup', 'vc', 'specialrole', 'antinuke', 'automod', 'ticket'];
   let sub = null;
   let args = rest;
   if (SUB_COMMANDS.includes(cmd) && rest.length && !rest[0].startsWith('<@')) {
@@ -371,13 +418,16 @@ async function onMessageCommand(message, body) {
 
 // ---------- Buttons / selects / modals ----------
 async function onButton(i) {
+  if (i.customId === 'ticket:open') return ticket.openTicket(i);
+  if (i.customId === 'ticket:claim') return ticket.claimTicket(i);
+  if (i.customId === 'ticket:close') return ticket.closeTicket(i);
   const [ns, action] = i.customId.split(':');
 
-  if (ns === 'help') return i.update(panels.helpPanel(action));
+  if (ns === 'help') return updateOrEdit(i, panels.helpPanel(action));
   if (ns === 'main') {
     if (action === 'vc') {
       const { channel, rec, error } = vc.controlledVc(i.member);
-      if (error) throw new Error(error);
+      if (error) throw userError(error);
       return i.reply(vc.panelPayload(channel, rec, { ephemeral: true }));
     }
     if (action === 'shop') return i.reply(feat.shopPayload(i.user.id, true));
@@ -388,7 +438,7 @@ async function onButton(i) {
     if (action === 'afk') return i.showModal(modal('afkmodal', 'Set AFK', 'reason', 'AFK reason', 'brb', false));
     if (action === 'games') return i.reply(panels.helpPanel('games'));
     if (action === 'help') return i.reply(panels.helpPanel('home'));
-    if (action === 'panel') return i.reply(panels.mainPanel(i.guild, db.guild(i.guild.id), stats()));
+    if (action === 'panel') return i.reply(panels.mainPanel(i.guild, db.guild(i.guild.id), stats(), client));
     if (action === 'denydrags') {
       const u = db.user(i.user.id);
       u.denyDrags = !u.denyDrags;
@@ -417,13 +467,17 @@ async function onButton(i) {
     }
     if (action === 'refresh') {
       const { channel, rec, error } = vc.controlledVc(i.member);
-      if (error) throw new Error(error);
-      if (i.message.editable) await i.update(vc.panelPayload(channel, rec));
+      if (error) throw userError(error);
+      if (i.message.editable) await updateOrEdit(i, vc.panelPayload(channel, rec));
       else await i.reply(vc.panelPayload(channel, rec, { ephemeral: true }));
       return undefined;
     }
+    if (!['lock', 'unlock', 'hide', 'unhide', 'claim'].includes(action)) {
+      return i.reply(err('This panel is outdated — run `/setup panel` for a fresh one.'));
+    }
+    await deferEphemeral(i); // overwrite sync can exceed the 3s ack window
     const result = await vc.vcAction(client, i.member, action);
-    await i.reply(ok(result));
+    await replyOrEdit(i, ok(result));
     const { channel, rec } = vc.controlledVc(i.member);
     if (channel && rec && i.message.editable) {
       await i.message.edit(vc.panelPayload(channel, rec)).catch(() => {});
@@ -441,23 +495,24 @@ async function onButton(i) {
     }
     dragRequests.delete(key);
     if (verdict === 'deny') {
-      return i.update(panel('🧲 Drag Denied', `<@${requesterId}>'s drag request was denied by <@${i.user.id}>.`,
+      return updateOrEdit(i, panel('🧲 Drag Denied', `<@${requesterId}>'s drag request was denied by <@${i.user.id}>.`,
         [], { accent: THEME.danger }));
     }
+    await i.deferUpdate();
     const requester = await i.guild.members.fetch(requesterId).catch(() => null);
     const dest = await i.guild.channels.fetch(req.destId).catch(() => null);
     if (!requester?.voice.channel || !dest) {
-      return i.update(panel('🧲 Drag Failed', 'Requester left voice or the VC is gone.', [], { accent: THEME.danger }));
+      return updateOrEdit(i, panel('🧲 Drag Failed', 'Requester left voice or the VC is gone.', [], { accent: THEME.danger }));
     }
     await queue.run(() => requester.voice.setChannel(dest), { label: 'drag accept move' });
-    return i.update(panel('🧲 Drag Accepted',
+    return updateOrEdit(i, panel('🧲 Drag Accepted',
       `<@${requesterId}> was dragged into **${dest.name}** by <@${i.user.id}>.`, [], { accent: THEME.leaf }));
   }
 
   if (ns === 'drop' && action === 'claim') {
     const amount = feat.claimDrop(i.message.id, i.user.id);
     if (!amount) return i.reply(err('Too late — this drop was already claimed or expired.'));
-    return i.update(panel('🍃 Leaf Drop Claimed',
+    return updateOrEdit(i, panel('🍃 Leaf Drop Claimed',
       `<@${i.user.id}> claimed **${amount} leaves**! Balance: **${db.user(i.user.id).leaves} 🍃**`,
       [], { accent: THEME.leaf }));
   }
@@ -473,7 +528,7 @@ async function onButton(i) {
     if (game.board[idx]) return i.reply(err('That square is taken.'));
     game.board[idx] = mark;
     game.turn = mark === 'X' ? 'O' : 'X';
-    await i.update(feat.tttPayload(game));
+    await updateOrEdit(i, feat.tttPayload(game));
     if (feat.winner(game.board)) feat.games.delete(i.message.id);
     return undefined;
   }
@@ -505,10 +560,10 @@ async function onButton(i) {
       if (!isHost) return i.reply(err('Only the host can end the game.'));
       delete db.data.lobbies[i.message.id];
       db.save();
-      return i.update(panel('🛑 Game Ended', `Host <@${lobby.hostId}> ended **${lobby.title}**.`, [], { accent: THEME.game }));
+      return updateOrEdit(i, panel('🛑 Game Ended', `Host <@${lobby.hostId}> ended **${lobby.title}**.`, [], { accent: THEME.game }));
     }
     db.save();
-    return i.update(feat.lobbyPayload(lobby));
+    return updateOrEdit(i, feat.lobbyPayload(lobby));
   }
 
   if (ns === 'appeal') {
@@ -526,10 +581,11 @@ async function onButton(i) {
         return i.reply(err('No approved appeal to claim. Submit an appeal first.'));
       }
       if (!i.member.voice?.channel) return i.reply(err('Join a voice channel first, then claim.'));
+      await deferEphemeral(i);
       await i.member.voice.setMute(false, 'Mute appeal approved — claimed').catch(() => {});
       delete db.data.appeals[key];
       db.save();
-      return i.reply(ok('🔓 Unmuted. Be nice in VC!'));
+      return replyOrEdit(i, ok('🔓 Unmuted. Be nice in VC!'));
     }
     // open
     if (!i.member.voice?.serverMute) {
@@ -545,6 +601,7 @@ async function onButton(i) {
     }
     const [, verdict, userId] = i.customId.split(':');
     const key = `${i.guild.id}:${userId}`;
+    await i.deferUpdate();
     const member = await i.guild.members.fetch(userId).catch(() => null);
     if (verdict === 'approve') {
       db.data.appeals[key] = { ...(db.data.appeals[key] || {}), status: 'approved', reviewedBy: i.user.id };
@@ -554,23 +611,36 @@ async function onButton(i) {
     }
     db.save();
     logger.info('appeal', `${verdict} for ${userId} by ${i.user.tag}`, i.guild.id);
-    return i.update(panel('🔇 Mute Appeal Reviewed',
+    return updateOrEdit(i, panel('🔇 Mute Appeal Reviewed',
       `<@${userId}>'s appeal was **${verdict === 'approve' ? 'approved ✅ (unmuted if in VC, else claim via Unmute Me)' : 'denied ❌'}** by <@${i.user.id}>.`,
       [], { accent: verdict === 'approve' ? THEME.leaf : THEME.danger }));
   }
-  return undefined;
+  // Unknown/legacy component (old panel, another bot's button): ack it,
+  // otherwise Discord shows "interaction failed" and logs Unknown interaction.
+  return i.reply(err('This panel is outdated — run `/setup panel` for a fresh one.'));
 }
 
 async function onSelect(i) {
+  if (await menus.handleMenuSelect(i)) return undefined;
   const [ns, action] = i.customId.split(':');
   if (ns === 'vcselect') {
+    await i.deferUpdate();
     const targetId = i.values[0];
     const result = await vc.vcAction(client, i.member, action, targetId);
-    return i.update(ephemeral('🍃 Done', result, [], { accent: THEME.vc }));
+    return updateOrEdit(i, ephemeral('🍃 Done', result, [], { accent: THEME.vc }));
   }
   if (ns === 'shop') {
-    const result = await feat.buyItem(i.guild, i.member, i.values[0]);
-    return i.update(feat.shopPayload(i.user.id, false));
+    await i.deferUpdate(); // role create/add can exceed the 3s ack window
+    try {
+      const result = await feat.buyItem(i.guild, i.member, i.values[0]);
+      await updateOrEdit(i, feat.shopPayload(i.user.id, false));
+      return i.followUp(ok(result));
+    } catch (e) {
+      // e.g. insufficient balance: refresh shop (shows balance) + tell user.
+      await updateOrEdit(i, feat.shopPayload(i.user.id, false)).catch(() => {});
+      if (isUserError(e)) return i.followUp(err(e.message));
+      throw e;
+    }
   }
   if (ns === 'lobbyselect') {
     const lobby = db.data.lobbies[action];
@@ -579,20 +649,22 @@ async function onSelect(i) {
     const victim = i.values[0];
     lobby.alive = lobby.alive.filter((id) => id !== victim);
     db.save();
+    await i.deferUpdate();
     const msg = await i.channel.messages.fetch(action).catch(() => null);
     if (msg) await msg.edit(feat.lobbyPayload(lobby)).catch(() => {});
     const left = lobby.alive.length === 1 ? `\n🏆 <@${lobby.alive[0]}> wins the game!` : '';
-    return i.update(ephemeral('💀 Elimination', `<@${victim}> was eliminated!${left}`, [], { accent: THEME.game }));
+    return updateOrEdit(i, ephemeral('💀 Elimination', `<@${victim}> was eliminated!${left}`, [], { accent: THEME.game }));
   }
-  return undefined;
+  return i.reply(err('This panel is outdated — run `/setup panel` for a fresh one.'));
 }
 
 async function onModal(i) {
   if (i.customId.startsWith('vcmodal:')) {
+    await deferEphemeral(i);
     const value = i.fields.getTextInputValue('value')?.trim();
     const action = i.customId.split(':')[1];
     const arg = ['bitrate', 'limit'].includes(action) ? Number(value) : value;
-    return i.reply(ok(await vc.vcAction(client, i.member, action, arg)));
+    return replyOrEdit(i, ok(await vc.vcAction(client, i.member, action, arg)));
   }
   if (i.customId === 'afkmodal') {
     const reason = (i.fields.getTextInputValue('reason')?.trim() || 'AFK').slice(0, 120);
@@ -602,43 +674,58 @@ async function onModal(i) {
     return i.reply(panels.afkPanel(i.user.id, u.afk));
   }
   if (i.customId === 'appealmodal') {
+    await deferEphemeral(i);
     const reason = i.fields.getTextInputValue('reason')?.trim() || '(no reason)';
     const cfg = db.guild(i.guild.id);
     const channelId = cfg.appealChannelId || process.env.APPEAL_CHANNEL_ID;
     const channel = channelId ? await i.guild.channels.fetch(channelId).catch(() => null) : null;
-    if (!channel) throw new Error('Appeal channel not set. Ask an admin to run `/setup wizard`.');
+    if (!channel) throw userError('Appeal channel not set. Ask an admin to run `/setup wizard`.');
     db.data.appeals[`${i.guild.id}:${i.user.id}`] = { status: 'pending', reason, at: Date.now() };
     db.save();
     await channel.send(panels.appealReviewPanel(i.user.id, reason));
     logger.info('appeal', `new appeal from ${i.user.tag}`, i.guild.id);
-    return i.reply(ok('Appeal sent to the moderators.'));
+    return replyOrEdit(i, ok('Appeal sent to the moderators.'));
   }
-  return undefined;
+  return i.reply(err('This form is outdated — open a fresh panel and try again.'));
 }
 
 client.on('interactionCreate', async (interaction) => {
+  const label = interaction.commandName || interaction.customId || 'unknown';
   try {
-    if (interaction.isChatInputCommand()) return await onSlash(interaction);
-    if (interaction.isButton()) return await onButton(interaction);
-    if (interaction.isAnySelectMenu()) return await onSelect(interaction);
-    if (interaction.isModalSubmit()) return await onModal(interaction);
+    if (interaction.isChatInputCommand()) await onSlash(interaction);
+    else if (interaction.isButton()) await onButton(interaction);
+    else if (interaction.isAnySelectMenu()) await onSelect(interaction);
+    else if (interaction.isModalSubmit()) await onModal(interaction);
+    else return undefined;
+    // Safety net: an unacknowledged interaction shows "interaction failed".
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.reply(err('This panel is outdated — run `/setup panel` for a fresh one.')).catch(() => {});
+    }
   } catch (e) {
-    logger.error('interaction', `${interaction.commandName || interaction.customId}: ${e.message}`, interaction.guildId);
-    const payload = err(e.message || 'Something went wrong.');
-    if (interaction.deferred || interaction.replied) await interaction.followUp(payload).catch(() => {});
-    else await interaction.reply(payload).catch(() => {});
+    if (isExpiredInteraction(e)) {
+      logger.warn('interaction', `${label}: expired before ack (10062), dropped`, interaction.guildId);
+      return undefined;
+    }
+    const kind = await respondError(interaction, e);
+    if (kind === 'user') logger.warn('interaction', `${label}: ${e.message}`, interaction.guildId);
+    else if (kind === 'expired') logger.warn('interaction', `${label}: expired before ack (10062), dropped`, interaction.guildId);
+    else logger.error('interaction', `${label}: ${e.stack || e.message}`, interaction.guildId);
   }
   return undefined;
 });
 
 // ---------- Messages: AFK, drops, prefix/mention commands ----------
 client.on('messageCreate', async (message) => {
-  if (!message.guild) return; // Infra auto-clean: setup channels keep only panel messages (with components).
+  if (!message.guild) return;
+  // Infra channels auto-clean: text/embed messages delete after 10s (panels with buttons stay).
+  const cfg0 = db.guild(message.guild.id);
+  const infra = [cfg0.interfaceChannelId, cfg0.dragChannelId, cfg0.unmuteChannelId, cfg0.panelChannelId].filter(Boolean);
+  if (infra.includes(message.channel.id) && !(message.components && message.components.length)) {
+    setTimeout(() => message.delete().catch(() => {}), 10000);
+  }
+  if (message.author.bot) return;
+  if (await automod.checkMessage(client, message).catch(() => null)) return;
   try {
-    const cfg = db.guild(message.guild.id);
-    const infraChannels = [cfg.interfaceChannelId, cfg.dragChannelId, cfg.unmuteChannelId, cfg.panelChannelId];
-    if (infraChannels.includes(message.channelId) && !message.components?.length) setTimeout(() => message.delete().catch(() => {}), 10000);
-    if (message.author.bot) return;
     const author = db.user(message.author.id);
     const body = parsePrefix(message);
     if (author.afk && body === null) {
@@ -663,8 +750,9 @@ client.on('messageCreate', async (message) => {
     await feat.maybeDrop(message).catch((e) => logger.warn('drop', e.message, message.guild.id));
     if (body !== null) await onMessageCommand(message, body);
   } catch (e) {
-    logger.error('message', e.message, message.guild.id);
-    await message.reply(panel('⚠️ Leafy', e.message || 'Something went wrong.', [], { accent: THEME.danger })).catch(() => {});
+    if (isUserError(e)) logger.warn('message', e.message, message.guild.id);
+    else logger.error('message', e.stack || e.message, message.guild.id);
+    await message.reply(panel('⚠️ Deadline', e.message || 'Something went wrong.', [], { accent: THEME.danger })).catch(() => {});
   }
 });
 
@@ -675,17 +763,23 @@ client.on('voiceStateUpdate', (oldState, newState) => {
 });
 
 client.once('ready', async () => {
-  logger.info('ready', `🍃 Leafy online as ${client.user.tag} · prefixes ${PREFIXES.join(' ')} + @mention · guilds ${client.guilds.cache.size}`);
+  logger.info('ready', `🍃 Deadline online as ${client.user.tag} · prefixes ${PREFIXES.join(' ')} + @mention · guilds ${client.guilds.cache.size}`);
   // Custom emojis: auto-upload application emojis, unicode fallback on failure.
   const r = await queue.run(() => emojis.syncEmojis(client), { key: 'emojis', label: 'emoji sync' })
     .catch((e) => ({ failed: [{ name: '*', error: e.message }] }));
   if (r.skipped) logger.info('emoji', `auto-upload skipped (${r.skipped}); unicode fallback active`);
   else logger.info('emoji', `custom emojis: ${r.uploaded} uploaded, ${r.reused} reused, ${r.failed.length} failed`);
   if (r.failed.length) logger.warn('emoji', `failed: ${r.failed.map((f) => `${f.name}:${f.error}`).join('; ')}`);
+  const rec = await vc.reconcileTempVcs(client).catch(()=>null);
+  if (rec) logger.info('reconcile', `temp VCs kept=${rec.kept} pruned=${rec.pruned} empty-scheduled=${rec.scheduled}`);
+  setInterval(()=>vc.reconcileTempVcs(client).catch(()=>{}), 5*60e3).unref?.();
   feat.sweepTempRoles(client).catch(() => {});
   setInterval(() => feat.sweepTempRoles(client).catch(() => {}), 60e3).unref?.();
 });
 
+if (process.env.PORT) {
+  require('node:http').createServer((req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({ok:true,bot:client.user?.tag||null,guilds:client.guilds.cache.size}));}).listen(process.env.PORT,()=>logger.info('http',`health server on ${process.env.PORT}`));
+}
 if (!process.env.DISCORD_TOKEN) {
   console.error('Missing DISCORD_TOKEN. Copy .env.example to .env and fill it in.');
   process.exit(1);
