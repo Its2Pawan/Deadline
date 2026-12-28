@@ -187,11 +187,10 @@ async function executeCommand(ctx, cmd, sub, args) {
       if (action === 'info' || action === 'banlist') {
         return reply(ephemeral('🎙️ VC Info', await vc.vcAction(client, member, action), [], { accent: THEME.vc }));
       }
-      const mentioned = ctx.mentions.users.first();
-      let arg = mentioned?.id;
-      if (!arg) {
-        arg = ['bitrate', 'limit'].includes(action) ? Number(args[0]) : args.join(' ');
-      }
+      const userActions = ['kick', 'ban', 'unban', 'permit', 'transfer']; // only these take a mentioned user as arg
+      const mentioned = [...ctx.mentions.users.values()].find((u) => u.id !== client.user.id);
+      let arg = userActions.includes(action) ? (mentioned?.id || args[0])
+        : ['bitrate', 'limit'].includes(action) ? Number(args[0]) : args.join(' ');
       const result = await queue.run(() => vc.vcAction(client, member, action, arg),
         { key: `vc:${member.voice.channelId || member.id}`, label: `vc ${action}` });
       return reply(ok(result));
