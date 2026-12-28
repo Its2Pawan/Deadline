@@ -195,10 +195,35 @@ function queuePayload(player) {
   ], { accent: THEME.vc });
 }
 
+/**
+ * Fresh voice-channel lookup. ctx.member can be partial/stale (prefix message
+ * member, raw interaction member, or a member cached before they joined VC),
+ * jisme voice.channelId null aata hai jabki user VC me hota hai. Isliye:
+ * member.voice -> guild.voiceStates cache -> members.fetch(force) ->
+ * voice channels ke members scan, har step par fresh state.
+ */
+async function resolveVoiceId(ctx) {
+  const userId = ctx.user?.id || ctx.member?.id;
+  if (!userId || !ctx.guild) return null;
+  const direct = ctx.member?.voice?.channelId
+    || ctx.guild.voiceStates?.cache?.get(userId)?.channelId;
+  if (direct) return direct;
+  const fresh = await ctx.guild.members.fetch({ user: userId, force: true }).catch(() => null);
+  if (fresh) {
+    ctx.member = fresh;
+    const id = fresh.voice?.channelId || ctx.guild.voiceStates?.cache?.get(userId)?.channelId;
+    if (id) return id;
+  }
+  for (const ch of ctx.guild.channels.cache.values()) {
+    if ((ch.isVoiceBased?.() || ch.type === 2 || ch.type === 13) && ch.members?.has?.(userId)) return ch.id;
+  }
+  return null;
+}
+
 async function ensurePlayer(ctx, { join = true } = {}) {
   const k = requireKazagumo();
   let player = k.getPlayer(ctx.guild.id);
-  const voiceId = ctx.member.voice?.channelId;
+  const voiceId = await resolveVoiceId(ctx);
   if (!player) {
     if (!join) return null;
     if (!voiceId) throw userError('Pehle voice channel join karo, phir `+play <song>` lagao.');
@@ -219,8 +244,8 @@ function requirePlayer(ctx) {
   return player;
 }
 
-function requireSameVc(ctx, player) {
-  const voiceId = ctx.member.voice?.channelId;
+async function requireSameVc(ctx, player) {
+  const voiceId = await resolveVoiceId(ctx);
   if (!voiceId) throw userError('Pehle voice channel join karo.');
   if (player.voiceId && voiceId !== player.voiceId) {
     throw userError(`Tumhe bot wale VC (<#${player.voiceId}>) me hona chahiye.`);
@@ -239,7 +264,7 @@ async function searchTracks(ctx, query) {
 
 async function playQuery(ctx, query) {
   const player = await ensurePlayer(ctx);
-  requireSameVc(ctx, player);
+  await requireSameVc(ctx, player);
   const result = await searchTracks(ctx, query);
   if (result.type === 'PLAYLIST') {
     player.queue.add(result.tracks);
@@ -292,7 +317,7 @@ const FILTERS = {
 
 async function applyFilter(ctx, name) {
   const player = requirePlayer(ctx);
-  requireSameVc(ctx, player);
+  await requireSameVc(ctx, player);
   const st = state(ctx.guild.id);
   if (name === 'filterreset') {
     await player.shoukaku.clearFilters();
@@ -352,7 +377,7 @@ async function handleCommand(ctx, rawCmd, args) {
     }
     case 'leave': {
       const player = requirePlayer(ctx);
-      requireSameVc(ctx, player);
+      await requireSameVc(ctx, player);
       state(ctx.guild.id).radio = false;
       state(ctx.guild.id).filters.clear();
       await player.destroy();
@@ -360,7 +385,7 @@ async function handleCommand(ctx, rawCmd, args) {
     }
     case 'rejoin': {
       const k = requireKazagumo();
-      const voiceId = ctx.member.voice?.channelId;
+      const voiceId = await resolveVoiceId(ctx);
       if (!voiceId) throw userError('Pehle voice channel join karo.');
       let player = k.getPlayer(ctx.guild.id);
       if (player) { player.setVoiceChannel(voiceId); player.setTextChannel(ctx.channel.id); }
@@ -391,33 +416,33 @@ async function handleCommand(ctx, rawCmd, args) {
         { accent: THEME.vc, footer: 'Select karte hi queue me add + play hoga' }));
     }
     case 'pause': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       if (player.paused) throw userError('Already paused hai. `+resume` karo.');
       player.pause(true);
       return reply(ok(`${eText('waiting')} Paused.`));
     }
     case 'resume': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       if (!player.paused) throw userError('Paused nahi hai, play ho raha hai.');
       player.pause(false);
       return reply(ok(`${eText('start')} Resume ho gaya.`));
     }
     case 'skip': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       if (!player.queue.current) throw userError('Skip karne ko kuch nahi hai.');
       const title = player.queue.current.title;
       player.skip();
       return reply(ok(`${eText('bolt')} Skipped **${String(title).slice(0, 70)}**.`));
     }
     case 'stop': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       player.queue.clear();
       state(ctx.guild.id).radio = false;
       player.skip();
       return reply(ok(`${eText('end')} Music stop, queue clear.`));
     }
     case 'clear': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       const n = player.queue.size;
       player.queue.clear();
       return reply(ok(`${eText('cleanup')} Queue clear — **${n}** tracks hataye.`));
@@ -431,7 +456,7 @@ async function handleCommand(ctx, rawCmd, args) {
       return reply(nowPlayingPayload(player));
     }
     case 'volume': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       if (!query) return reply(ok(`${eText('volume')} Volume **${player.volume}%** hai. \`+volume 0-150\` se badlo.`));
       const vol = Math.round(Number(query));
       if (!Number.isFinite(vol) || vol < 0 || vol > 150) throw userError('Volume 0 se 150 ke beech do.');
@@ -439,7 +464,7 @@ async function handleCommand(ctx, rawCmd, args) {
       return reply(ok(`${eText('volume')} Volume **${vol}%** set ho gaya.`));
     }
     case 'loop': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       const mode = (args[0] || '').toLowerCase();
       const next = ['track', 'queue', 'none', 'off'].includes(mode)
         ? (mode === 'off' ? 'none' : mode)
@@ -448,13 +473,13 @@ async function handleCommand(ctx, rawCmd, args) {
       return reply(ok(`${eText('refresh')} Loop **${next}** ho gaya.`));
     }
     case 'shuffle': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       if (player.queue.size < 2) throw userError('Shuffle ke liye queue me kam se kam 2 tracks chahiye.');
       player.queue.shuffle();
       return reply(ok(`${eText('dice')} Queue shuffle ho gayi (${player.queue.size} tracks).`));
     }
     case 'seek': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       const current = player.queue.current;
       if (!current) throw userError('Abhi kuch play nahi ho raha.');
       if (!current.isSeekable) throw userError('Ye track seekable nahi hai (live stream?).');
@@ -464,7 +489,7 @@ async function handleCommand(ctx, rawCmd, args) {
       return reply(ok(`${eText('bolt')} Seek **${fmt(ms)}** par ho gaya.`));
     }
     case 'remove': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       const pos = Number(args[0]);
       if (!Number.isInteger(pos) || pos < 1 || pos > player.queue.size) {
         throw userError(`Queue position do 1-${player.queue.size}: \`+remove 2\``);
@@ -474,7 +499,7 @@ async function handleCommand(ctx, rawCmd, args) {
       return reply(ok(`${eText('cleanup')} Removed **${String(removed.title).slice(0, 70)}** (#${pos}).`));
     }
     case 'previous': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       const prev = player.getPrevious(true);
       if (!prev) throw userError('Previous track nahi hai.');
       if (player.queue.current) player.queue.add(player.queue.current);
@@ -483,7 +508,7 @@ async function handleCommand(ctx, rawCmd, args) {
       return reply(ok(`${eText('leave')} Previous track: **[${String(prev.title).slice(0, 80)}](${prev.uri || ''})**`));
     }
     case 'replay': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       if (!player.queue.current) throw userError('Abhi kuch play nahi ho raha.');
       await player.seek(0);
       if (player.paused) player.pause(false);
@@ -512,7 +537,7 @@ async function handleCommand(ctx, rawCmd, args) {
     }
     case 'radio': {
       const player = await ensurePlayer(ctx);
-      requireSameVc(ctx, player);
+      await requireSameVc(ctx, player);
       const st = state(ctx.guild.id);
       const arg = (args[0] || '').toLowerCase();
       st.radio = arg === 'on' ? true : arg === 'off' ? false : !st.radio;
@@ -524,7 +549,7 @@ async function handleCommand(ctx, rawCmd, args) {
       return reply(ok(`${eText('live')} Radio/autoplay **${st.radio ? 'ON' : 'OFF'}**.${st.radio ? ' Queue khatam hote hi similar gaane auto lagenge.' : ''}`));
     }
     case 'similar': {
-      const player = requirePlayer(ctx); requireSameVc(ctx, player);
+      const player = requirePlayer(ctx); await requireSameVc(ctx, player);
       const seed = player.queue.current || player.queue.previous[player.queue.previous.length - 1];
       if (!seed) throw userError('Pehle kuch play karo, phir `+similar` similar gaane add karega.');
       const added = await autoplaySimilar(player, seed);
@@ -583,7 +608,7 @@ async function handleComponent(i) {
     const track = tracks[Number(i.values[0])];
     if (!track) { await i.reply(ephemeral(`${eText('warning')} Search Expired`, 'Dobara `+search` karo.', [], { accent: THEME.danger })); return true; }
     const player = await ensurePlayer(ctx);
-    requireSameVc(ctx, player);
+    await requireSameVc(ctx, player);
     player.queue.add(track);
     if (!player.playing && !player.paused) await player.play();
     await i.update(ephemeral(`${eText('join')} Added`, `**[${String(track.title).slice(0, 80)}](${track.uri || ''})** queue me add ho gaya.`, [], { accent: THEME.vc }));
@@ -592,7 +617,7 @@ async function handleComponent(i) {
   if (!i.customId.startsWith('music:')) return false;
   const action = i.customId.slice('music:'.length);
   const player = requirePlayer(ctx);
-  requireSameVc(ctx, player);
+  await requireSameVc(ctx, player);
   switch (action) {
     case 'pause': player.pause(!player.paused); break;
     case 'skip': player.skip(); break;
@@ -638,7 +663,7 @@ function status() {
 }
 
 module.exports = {
-  attach, handleCommand, handleComponent, isMusicCommand, status,
+  attach, handleCommand, handleComponent, isMusicCommand, status, resolveVoiceId,
   MUSIC_COMMANDS, FILTER_COMMANDS, FILTERS, fmt, parseSeek,
   get kazagumo() { return kazagumo; },
 };
