@@ -47,6 +47,7 @@ function save() {
   clearTimeout(timer);
   timer = setTimeout(() => {
     const tmp = `${FILE}.tmp`;
+    fs.mkdirSync(path.dirname(FILE), { recursive: true });
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
     fs.renameSync(tmp, FILE); // atomic-ish replace
   }, 150);
