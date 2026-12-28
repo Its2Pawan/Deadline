@@ -20,13 +20,14 @@
  */
 const { AttachmentBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
 const db = require('./db');
-const { e } = require('./emojis');
+const { e, eText } = require('./emojis');
 const { panel, ephemeral, btn, row, ok, err, ButtonStyle, THEME } = require('./components');
 const { replyOrEdit, deferEphemeral } = require('./interactions');
 const { userError } = require('./errors');
+const { buildTranscriptHtml } = require('./transcript');
 
-const CATEGORY_NAME = '🎫 Tickets';
-const LOG_NAME = '🎫・ticket-logs';
+const CATEGORY_NAME = 'Tickets';
+const LOG_NAME = 'ticket-logs';
 const CLOSE_DELAY_MS = 5000;
 const TRANSCRIPT_CAP = 1000; // messages, newest kept
 const closing = new Set(); // channelIds with a close already scheduled
@@ -97,15 +98,15 @@ function ticketPanelPayload(guild) {
   const body = [
     'Need help from the staff team? Open a private ticket below.',
     '',
-    '🎫 **Open Ticket** — creates a private channel only you and staff can see.',
-    '🙋 A staff member will **claim** your ticket and help you there.',
-    '🔒 When it is resolved, close it — a transcript is saved to the ticket logs.',
+    `${eText('ticket')} **Open Ticket** — creates a private channel only you and staff can see.`,
+    `${eText('claim')} A staff member will **claim** your ticket and help you there.`,
+    `${eText('lock')} When it is resolved, close it — a transcript is saved to the ticket logs.`,
     '',
     '-# One open ticket per person. Please describe your issue in the ticket.',
   ].join('\n');
   return {
-    ...panel('🎫 Support Tickets', body, [
-      row(btn('ticket:open', 'Open Ticket', ButtonStyle.Success, '🎫')),
+    ...panel(`${eText('ticket')} Support Tickets`, body, [
+      row(btn('ticket:open', 'Open Ticket', ButtonStyle.Success, e('ticket'))),
     ], {
       accent: THEME.vc,
       banner: process.env.PANEL_BANNER_URL || undefined,
@@ -122,14 +123,14 @@ function ticketWelcomePayload(rec) {
     `Welcome <@${rec.userId}> — ticket **#${pad(rec.number || 0)}** is open.`,
     '',
     claimed
-      ? `🙋 Claimed by <@${rec.claimedBy}>. They will help you here.`
-      : '🙋 Staff: hit **Claim** to take this ticket.',
+      ? `${eText('claim')} Claimed by <@${rec.claimedBy}>. They will help you here.`
+      : `${eText('claim')} Staff: hit **Claim** to take this ticket.`,
     'Describe your issue with as much detail as you can — screenshots help.',
     '',
-    '🔒 **Close** when resolved. A transcript is saved to the ticket logs.',
+    `${eText('lock')} **Close** when resolved. A transcript is saved to the ticket logs.`,
   ].join('\n');
   return {
-    ...panel(`🎫 Ticket #${pad(rec.number || 0)}`, body, [
+    ...panel(`${eText('ticket')} Ticket #${pad(rec.number || 0)}`, body, [
       row(btn('ticket:claim', claimed ? 'Claimed' : 'Claim Ticket',
             ButtonStyle.Primary, e('claim'), claimed),
           btn('ticket:close', 'Close Ticket', ButtonStyle.Danger, e('lock'))),
@@ -282,7 +283,7 @@ async function openTicket(interaction) {
   const welcome = await channel.send(ticketWelcomePayload(rec)).catch(() => null);
   if (welcome) await welcome.pin().catch(() => {});
   await replyOrEdit(interaction,
-    ok(`🎫 Ticket **#${pad(number)}** opened: <#${channel.id}>`));
+    ok(`${eText('ticket')} Ticket **#${pad(number)}** opened: <#${channel.id}>`));
   return channel;
 }
 
@@ -318,17 +319,17 @@ async function claimTicket(interaction) {
     let updated = true;
     await interaction.update(ticketWelcomePayload(rec)).catch(async () => {
       updated = false;
-      await replyOrEdit(interaction, ok(`🙋 You claimed ticket **#${pad(rec.number || 0)}**.`));
+      await replyOrEdit(interaction, ok(`${eText('claim')} You claimed ticket **#${pad(rec.number || 0)}**.`));
     });
     if (updated) {
       await interaction.followUp(
-        ephemeral('🙋 Claimed', `You claimed ticket **#${pad(rec.number || 0)}**.`,
+        ephemeral(`${eText('claim')} Claimed`, `You claimed ticket **#${pad(rec.number || 0)}**.`,
           [], { accent: THEME.leaf })).catch(() => {});
     }
   } else {
-    await replyOrEdit(interaction, ok(`🙋 You claimed ticket **#${pad(rec.number || 0)}**.`));
+    await replyOrEdit(interaction, ok(`${eText('claim')} You claimed ticket **#${pad(rec.number || 0)}**.`));
     await channel.send({
-      ...panel('🙋 Ticket Claimed',
+      ...panel(`${eText('claim')} Ticket Claimed`,
         `<@${interaction.user.id}> claimed this ticket and will help <@${rec.userId}> here.`,
         [], { accent: THEME.leaf }),
       allowedMentions: { users: [rec.userId] },
@@ -350,25 +351,10 @@ async function buildTranscript(channel, rec, closedById) {
     if (batch.size < 100) break;
   }
   const messages = fetched.slice(0, TRANSCRIPT_CAP).reverse(); // chronological
-  const lines = [
-    `Ticket #${pad(rec.number || 0)} transcript — ${channel.guild.name}`,
-    `Channel: #${channel.name} (${channel.id})`,
-    `Opened by: ${rec.userId} at ${new Date(rec.openedAt || channel.createdTimestamp).toISOString()}`,
-    `Claimed by: ${rec.claimedBy || 'nobody'}`,
-    `Closed by: ${closedById} at ${new Date().toISOString()}`,
-    `Messages: ${messages.length}${fetched.length >= TRANSCRIPT_CAP ? ` (capped at ${TRANSCRIPT_CAP})` : ''}`,
-    '-'.repeat(60),
-  ];
-  for (const m of messages) {
-    const at = new Date(m.createdTimestamp).toISOString();
-    const parts = [];
-    if (m.content) parts.push(m.content);
-    for (const a of m.attachments.values()) parts.push(`[attachment: ${a.url}]`);
-    if (m.embeds.length) parts.push(`[${m.embeds.length} embed(s)]`);
-    if (!parts.length && m.components.length) parts.push('[panel/components message]');
-    lines.push(`[${at}] ${m.author.tag} (${m.author.id}): ${parts.join(' ') || '[empty]'}`);
-  }
-  return lines.join('\n');
+  return buildTranscriptHtml({
+    guild: channel.guild, channel, rec, closedById, messages,
+    capped: fetched.length >= TRANSCRIPT_CAP,
+  });
 }
 
 async function closeTicket(interaction) {
@@ -392,8 +378,8 @@ async function closeTicket(interaction) {
     const cfg = ticketCfg(channel.guild.id);
     const transcript = await buildTranscript(channel, rec, interaction.user.id);
     const file = new AttachmentBuilder(Buffer.from(transcript, 'utf8'),
-      { name: `transcript-ticket-${pad(rec.number || 0)}.txt` });
-    const summary = `🎫 Ticket **#${pad(rec.number || 0)}** closed — `
+      { name: `transcript-ticket-${pad(rec.number || 0)}.html` });
+    const summary = `${eText('ticket')} Ticket **#${pad(rec.number || 0)}** closed — `
       + `opened by <@${rec.userId}>, claimed by `
       + `${rec.claimedBy ? `<@${rec.claimedBy}>` : 'nobody'}, `
       + `closed by <@${interaction.user.id}>. Transcript attached.`;
@@ -421,15 +407,15 @@ async function closeTicket(interaction) {
     }
 
     await channel.send({
-      ...panel('🔒 Ticket Closing',
+      ...panel(`${eText('lock')} Ticket Closing`,
         `Closed by <@${interaction.user.id}>. This channel deletes in `
         + `${CLOSE_DELAY_MS / 1000} seconds.`
-        + (logged ? ' Transcript saved.' : ' ⚠️ No log channel configured — transcript not saved.'),
+        + (logged ? ' Transcript saved.' : ` ${eText('warning')} No log channel configured — transcript not saved.`),
         [], { accent: THEME.danger }),
       allowedMentions: { parse: [] },
     }).catch(() => {});
-    await replyOrEdit(interaction, ok(`🔒 Ticket **#${pad(rec.number || 0)}** closing — `
-      + (logged ? 'transcript saved.' : '⚠️ transcript not saved (no log channel).')));
+    await replyOrEdit(interaction, ok(`${eText('lock')} Ticket **#${pad(rec.number || 0)}** closing — `
+      + (logged ? 'transcript saved.' : `${eText('warning')} transcript not saved (no log channel).`)));
 
     const timer = setTimeout(async () => {
       await channel.delete(`Deadline ticket #${pad(rec.number || 0)} closed`)
@@ -446,4 +432,4 @@ async function closeTicket(interaction) {
   }
 }
 
-module.exports = { ticketPanelPayload, openTicket, closeTicket, claimTicket, setupTicket };
+module.exports = { ticketPanelPayload, openTicket, closeTicket, claimTicket, setupTicket, buildTranscript };

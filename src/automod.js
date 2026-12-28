@@ -19,6 +19,7 @@
 const { PermissionFlagsBits } = require('discord.js');
 const db = require('./db');
 const logger = require('./logger');
+const { eText } = require('./emojis');
 
 /* ------------------------------------------------------------------ rules */
 // id, name, category, action, timeoutSec (0 unless action is 'timeout').
@@ -292,7 +293,7 @@ async function notify(message, rule, now) {
     ? `timed out for ${rule.timeoutSec}s`
     : rule.action === 'delete' ? 'message deleted' : 'warning';
   const sent = await message.channel.send(
-    `⚠️ <@${message.author.id}> Automod: **${rule.name}** — ${verb}.`,
+    `${eText('warning')} <@${message.author.id}> Automod: **${rule.name}** — ${verb}.`,
   ).catch(() => null);
   if (sent) setTimeout(() => sent.delete().catch(() => {}), 6000).unref?.();
 }
@@ -406,3 +407,172 @@ async function checkMessage(client, message) {
 }
 
 module.exports = { RULES, checkMessage };
+
+/* ------------------------------------------------- Discord native AutoMod */
+/**
+ * Server-side AutoModeration rules (Discord API), created on startup /
+ * setup / `+automod setup`. Discord caps per guild: Keyword x6, Spam x1,
+ * KeywordPreset x1, MentionSpam x1, MemberProfile x1 — we create the
+ * full allowed set (10 rules), idempotent by name ("Deadline · ...").
+ * Existing rules are reused (re-enabled if disabled); slots already
+ * taken by other rules surface in `failed`, never crash the bot.
+ * Timeout action is only allowed on Keyword/MentionSpam triggers.
+ */
+const {
+  AutoModerationRuleTriggerType, AutoModerationRuleEventType,
+  AutoModerationActionType, AutoModerationRuleKeywordPresetType,
+} = require('discord.js');
+
+const NATIVE_PREFIX = 'Deadline · ';
+const wild = (list) => list.map((w) => `*${w}*`);
+
+function nativeRuleSpecs(alertChannelId) {
+  const block = (customMessage) => ({
+    type: AutoModerationActionType.BlockMessage,
+    metadata: { customMessage },
+  });
+  const alert = alertChannelId
+    ? [{ type: AutoModerationActionType.SendAlertMessage, metadata: { channel: alertChannelId } }]
+    : [];
+  const timeout = (seconds) => ({
+    type: AutoModerationActionType.Timeout, metadata: { durationSeconds: seconds },
+  });
+  const keyword = (name, triggerMetadata, actions) => ({
+    name: NATIVE_PREFIX + name,
+    eventType: AutoModerationRuleEventType.MessageSend,
+    triggerType: AutoModerationRuleTriggerType.Keyword,
+    triggerMetadata, actions, enabled: true,
+  });
+  return [
+    keyword('No invites', {
+      regexPatterns: [
+        '(discord\\.gg|discord\\.io|discord\\.me|discord\\.li)/[a-z0-9-]+',
+        '(discord\\.com|discordapp\\.com)/invite/[a-z0-9-]+',
+        '(t\\.me|telegram\\.me|chat\\.whatsapp\\.com)/[a-z0-9_+-]+',
+      ],
+    }, [block('Server invites are not allowed here.'), ...alert]),
+    keyword('Scam links', {
+      keywordFilter: [...PHRASES.scamNitro, ...PHRASES.scamCrypto].map((p) => `*${p}*`),
+    }, [block('That looks like a scam. Message blocked.'), timeout(600), ...alert]),
+    keyword('Suspicious links', {
+      regexPatterns: [
+        '\\b(bit\\.ly|tinyurl\\.com|t\\.co|goo\\.gl|rb\\.gy|cutt\\.ly|is\\.gd|ow\\.ly|buff\\.ly)/',
+        'https?://\\d{1,3}(\\.\\d{1,3}){3}',
+        'https?://[^\\s/]*xn--',
+        'https?://[^\\s/]*(discord|steam|nitro)[^\\s/]*\\.(xyz|top|click|zip|tk|ml|buzz|quest|win|bid)',
+      ],
+    }, [block('Suspicious link blocked.'), ...alert]),
+    keyword('Strong language', {
+      keywordFilter: [...wild(WORDS.strong), ...wild(WORDS.hindiStrong), ...wild(WORDS.explicit)],
+    }, [block('Watch your language.'), ...alert]),
+    keyword('Harmful phrases', {
+      keywordFilter: [...PHRASES.selfHarm, ...PHRASES.hate].map((p) => `*${p}*`),
+    }, [block('That message is not allowed here.'), timeout(300), ...alert]),
+    keyword('Slurs', {
+      keywordFilter: wild(WORDS.slur),
+    }, [block('Slurs are not allowed here.'), timeout(600), ...alert]),
+    {
+      name: `${NATIVE_PREFIX}Spam`,
+      eventType: AutoModerationRuleEventType.MessageSend,
+      triggerType: AutoModerationRuleTriggerType.Spam,
+      triggerMetadata: {},
+      actions: [block('Spam detected. Slow down.'), ...alert],
+      enabled: true,
+    },
+    {
+      name: `${NATIVE_PREFIX}Mention spam`,
+      eventType: AutoModerationRuleEventType.MessageSend,
+      triggerType: AutoModerationRuleTriggerType.MentionSpam,
+      triggerMetadata: { mentionTotalLimit: 5, mentionRaidProtectionEnabled: true },
+      actions: [block('Too many mentions in one message.'), timeout(60), ...alert],
+      enabled: true,
+    },
+    {
+      name: `${NATIVE_PREFIX}Keyword preset`,
+      eventType: AutoModerationRuleEventType.MessageSend,
+      triggerType: AutoModerationRuleTriggerType.KeywordPreset,
+      triggerMetadata: {
+        presets: [
+          AutoModerationRuleKeywordPresetType.Profanity,
+          AutoModerationRuleKeywordPresetType.SexualContent,
+          AutoModerationRuleKeywordPresetType.Slurs,
+        ],
+      },
+      actions: [block('That message was blocked by AutoMod.'), ...alert],
+      enabled: true,
+    },
+    {
+      name: `${NATIVE_PREFIX}Member profile`,
+      eventType: AutoModerationRuleEventType.MemberUpdate,
+      triggerType: AutoModerationRuleTriggerType.MemberProfile,
+      triggerMetadata: {
+        keywordFilter: [...wild(WORDS.strong), ...wild(WORDS.hindiStrong),
+          ...PHRASES.scamNitro.map((p) => `*${p}*`)],
+      },
+      actions: [{ type: AutoModerationActionType.BlockMemberInteraction }],
+      enabled: true,
+    },
+  ];
+}
+
+/**
+ * Create/reuse the native rules for one guild. Never throws.
+ * Returns { created, reused, failed: [{name, error}], skipped? }.
+ */
+async function ensureNativeRules(guild, cfg = {}) {
+  const result = { created: 0, reused: 0, failed: [] };
+  if (process.env.AUTOMOD_NATIVE === 'false') {
+    result.skipped = 'AUTOMOD_NATIVE=false';
+    return result;
+  }
+  if (cfg.automod?.enabled === false) {
+    result.skipped = 'automod disabled for guild';
+    return result;
+  }
+  if (!guild?.autoModerationRules) {
+    result.failed.push({ name: '*', error: 'autoModerationRules unavailable' });
+    return result;
+  }
+  if (!guild.members?.me?.permissions?.has(PermissionFlagsBits.ManageGuild)) {
+    result.failed.push({ name: '*', error: 'missing Manage Server permission' });
+    return result;
+  }
+  let existing;
+  try {
+    existing = await guild.autoModerationRules.fetch();
+  } catch (err) {
+    result.failed.push({ name: '*', error: `fetch failed: ${err.message}` });
+    return result;
+  }
+  const byName = new Map([...existing.values()].map((r) => [r.name, r]));
+  const alertChannelId = cfg.logChannelId || cfg.automod?.logChannelId || null;
+  for (const spec of nativeRuleSpecs(alertChannelId)) {
+    const found = byName.get(spec.name);
+    if (found) {
+      if (!found.enabled) {
+        await found.edit({ enabled: true, reason: 'Deadline automod setup' })
+          .catch((err) => result.failed.push({ name: spec.name, error: err.message }));
+      }
+      result.reused += 1;
+      continue;
+    }
+    try {
+      await guild.autoModerationRules.create({
+        ...spec,
+        exemptChannels: alertChannelId ? [alertChannelId] : [],
+        reason: 'Deadline automod setup',
+      });
+      result.created += 1;
+    } catch (err) {
+      // Slot limit reached / validation: report, keep going.
+      result.failed.push({ name: spec.name, error: err.message });
+    }
+  }
+  logger.info('automod',
+    `native rules guild=${guild.id} created=${result.created} reused=${result.reused} failed=${result.failed.length}`,
+    guild.id);
+  return result;
+}
+
+module.exports.ensureNativeRules = ensureNativeRules;
+module.exports.nativeRuleSpecs = nativeRuleSpecs;

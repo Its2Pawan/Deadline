@@ -2,14 +2,14 @@
 const db = require('./db');
 const { panel, btn, row, ButtonStyle, THEME } = require('./components');
 const panels = require('./panels');
-const { e } = require('./emojis');
+const { e, eText } = require('./emojis');
 const { userError } = require('./errors');
 
 // ---------- Shop (temporary roles) ----------
 const SHOP = [
-  { id: 'leaf-sprout', name: '🌱 Leaf Sprout', price: 100, hours: 24, color: 0x57f287 },
-  { id: 'leaf-guardian', name: '🌿 Leaf Guardian', price: 350, hours: 72, color: 0x2ecc71 },
-  { id: 'golden-leaf', name: '🍂 Golden Leaf', price: 1000, hours: 168, color: 0xf1c40f },
+  { id: 'leaf-sprout', name: 'Leaf Sprout', emoji: 'sprout', price: 100, hours: 24, color: 0x57f287 },
+  { id: 'leaf-guardian', name: 'Leaf Guardian', emoji: 'guardian', price: 350, hours: 72, color: 0x2ecc71 },
+  { id: 'golden-leaf', name: 'Golden Leaf', emoji: 'goldenleaf', price: 1000, hours: 168, color: 0xf1c40f },
 ];
 
 function shopPayload(userId, isEphemeral = false) {
@@ -21,14 +21,14 @@ async function buyItem(guild, member, itemId) {
   if (!item) throw userError('Unknown shop item.');
   const u = db.user(member.id); // normalized: never NaN/undefined
   if (u.leaves < item.price) {
-    throw userError(`You need ${item.price} 🍃, you have ${u.leaves} 🍃.`);
+    throw userError(`You need ${item.price} ${eText('leaf')}, you have ${u.leaves} ${eText('leaf')}.`);
   }
   // Check we can actually grant the role BEFORE charging anything.
   const me = guild.members.me;
   if (!me?.permissions.has('ManageRoles')) {
     throw userError('I need the **Manage Roles** permission to sell shop roles. Ask an admin.');
   }
-  let role = guild.roles.cache.find((r) => r.name === item.name && !r.managed);
+  let role = guild.roles.cache.find((r) => (r.name === item.name || r.name.endsWith(` ${item.name}`)) && !r.managed);
   if (role && me.roles.highest.position <= role.position) {
     throw userError(`My highest role must be above **${item.name}** to grant it. Ask an admin.`);
   }
@@ -47,7 +47,7 @@ async function buyItem(guild, member, itemId) {
     });
   }
   db.save();
-  return `You bought **${item.name}** for ${item.hours}h. Balance: **${u.leaves} 🍃**`;
+  return `You bought **${item.name}** for ${item.hours}h. Balance: **${u.leaves} ${eText('leaf')}**`;
 }
 
 async function giveTempRole(guild, userId, role, hours, label) {
@@ -93,7 +93,7 @@ async function maybeDrop(message) {
   const min = Number(process.env.DROP_MIN || 10);
   const max = Number(process.env.DROP_MAX || 60);
   const amount = min + Math.floor(Math.random() * (max - min + 1));
-  const sent = await message.channel.send(panel('🍃 Leaf Drop!',
+  const sent = await message.channel.send(panel(`${eText('leaf')} Leaf Drop!`,
     `**${amount} leaves** fell from the tree. First to claim keeps them!`,
     [row(btn('drop:claim', 'Claim', ButtonStyle.Success, e('leaf')))])).catch(() => null);
   if (sent) {
@@ -125,16 +125,16 @@ function winner(board) {
   return board.every(Boolean) ? 'draw' : null;
 }
 function tttPayload(game) {
-  const mark = (i) => (game.board[i] === 'X' ? '❌' : game.board[i] === 'O' ? '⭕' : '⬜');
+  const mark = (i) => (game.board[i] === 'X' ? 'error' : game.board[i] === 'O' ? 'circle' : 'square');
   const rows = [0, 1, 2].map((r) => row(...[0, 1, 2].map((c) => {
     const i = r * 3 + c;
-    return btn(`ttt:${i}`, mark(i), game.board[i] ? ButtonStyle.Secondary : ButtonStyle.Primary);
+    return btn(`ttt:${i}`, game.board[i] || '·', game.board[i] ? ButtonStyle.Secondary : ButtonStyle.Primary, e(mark(i)));
   })));
   const w = winner(game.board);
-  const status = w === 'draw' ? '🤝 Draw!'
-    : w ? `🏆 <@${w === 'X' ? game.x : game.o}> wins!`
+  const status = w === 'draw' ? `${eText('draw')} Draw!`
+    : w ? `${eText('trophy')} <@${w === 'X' ? game.x : game.o}> wins!`
     : `Turn: <@${game.turn === 'X' ? game.x : game.o}> (${game.turn})`;
-  return panel('🎮 Tic-Tac-Toe', `❌ <@${game.x}> vs ⭕ <@${game.o}>\n${status}`, rows);
+  return panel(`${eText('games')} Tic-Tac-Toe`, `${eText('error')} <@${game.x}> vs ${eText('circle')} <@${game.o}>\n${status}`, rows);
 }
 
 // ---------- Elimination lobby ----------

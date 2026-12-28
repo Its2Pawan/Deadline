@@ -8,6 +8,8 @@ const {
 } = require('discord.js');
 
 /** Deadline UI theme — one accent per panel family, no rainbow soup. */
+const { eText } = require('./emojis');
+
 const THEME = {
   leaf: 0x57f287,     // main / success / economy
   vc: 0x5865f2,       // voice control
@@ -104,8 +106,8 @@ function progressBar(value, max, width = 10) {
   return `${'█'.repeat(filled)}${'░'.repeat(width - filled)} ${Math.round(ratio * 100)}%`;
 }
 
-const ok = (textBody) => ephemeral('🍃 Done', textBody, [], { accent: THEME.leaf });
-const err = (textBody) => ephemeral('⚠️ Deadline', textBody, [], { accent: THEME.danger });
+const ok = (textBody) => ephemeral(`${eText('leaf')} Done`, textBody, [], { accent: THEME.leaf });
+const err = (textBody) => ephemeral(`${eText('warning')} Deadline`, textBody, [], { accent: THEME.danger });
 
 module.exports = {
   panel, ephemeral, btn, row, selectRow, userSelectRow, progressBar,

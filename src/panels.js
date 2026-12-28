@@ -4,7 +4,7 @@
  * no embeds, no accent colour on buttons (container accent carries the theme).
  */
 const db = require('./db');
-const { e } = require('./emojis');
+const { e, eText } = require('./emojis');
 const {
   panel, ephemeral, btn, row, selectRow, progressBar, ButtonStyle, THEME,
 } = require('./components');
@@ -19,16 +19,16 @@ const age = (ts) => {
 function mainPanel(guild, cfg, stats = {}, client) {
   const botName = client?.user?.username || guild?.members?.me?.user?.username || 'Deadline';
   const lines = [
-    'Join the **➕ Create VC** channel to get your own temporary voice channel,',
+    `Join the **${eText('join')} Create VC** channel to get your own temporary voice channel,`,
     'then control it from the interface panel — lock, hide, kick, ban, permit and more.',
     '',
-    `🎙️ **Custom VCs live:** ${stats.tempVcs ?? 0} · 🍃 **Leaves in circulation:** ${stats.leaves ?? 0}`,
-    `🛠️ **Setup:** ${cfg.jtcChannelId ? '✅ ready' : '⚠️ run `/setup wizard`'}`
+    `${eText('mic')} **Custom VCs live:** ${stats.tempVcs ?? 0} · ${eText('leaf')} **Leaves in circulation:** ${stats.leaves ?? 0}`,
+    `${eText('setup')} **Setup:** ${cfg.jtcChannelId ? `${eText('success')} ready` : `${eText('warning')} run \`/setup wizard\``}`
       + (cfg.interfaceChannelId ? ` · Interface <#${cfg.interfaceChannelId}>` : '')
       + (cfg.dragChannelId ? ` · Drag <#${cfg.dragChannelId}>` : '')
       + (cfg.unmuteChannelId ? ` · Unmute <#${cfg.unmuteChannelId}>` : ''),
   ];
-  return panel(`🍃 ${botName} Control Panel`, lines.join('\n'), [
+  return panel(`${eText('leaf')} ${botName} Control Panel`, lines.join('\n'), [
     row(btn('main:vc', 'My VC Panel', ButtonStyle.Primary, e('panel')),
         btn('main:shop', 'Leaf Shop', ButtonStyle.Success, e('shop')),
         btn('main:leaderboard', 'Leaderboard', ButtonStyle.Secondary, e('trophy'))),
@@ -46,17 +46,17 @@ function mainPanel(guild, cfg, stats = {}, client) {
 // ---------------- VC interface panel (image-style tile grid) ----------------
 function vcInterfacePanel(channel, rec, opts = {}) {
   const state = rec ? [
-    rec.locked ? '🔒 **Locked**' : '🔓 **Unlocked**',
-    rec.hidden ? '🙈 **Hidden**' : '👀 **Visible**',
+    rec.locked ? `${eText('lock')} **Locked**` : `${eText('unlock')} **Unlocked**`,
+    rec.hidden ? `${eText('hide')} **Hidden**` : `${eText('unhide')} **Visible**`,
   ].join(' · ') : '';
   const body = [
-    '```',
+    '\`\`\`',
     '┌─────────────────────────────────┐',
-    '│   🎙️  VOICE CHANNEL CONTROL     │',
+    `│   ${eText('mic')}  VOICE CHANNEL CONTROL     │`,
     '│   Lock · Hide · Kick · Ban      │',
     '│   Permit · Transfer · Rename    │',
     '└─────────────────────────────────┘',
-    '```',
+    '\`\`\`',
     channel && rec ? [
       `**Channel:** ${channel.name} · **Owner:** <@${rec.ownerId}>`,
       `**State:** ${state}`,
@@ -67,7 +67,7 @@ function vcInterfacePanel(channel, rec, opts = {}) {
     ].join('\n')
       : 'Join your custom VC, then tap a tile. Only the VC owner (or staff) can change settings.',
   ].join('\n');
-  return panel('🎙️ Voice Channel Control Panel', body, [
+  return panel(`${eText('mic')} Voice Channel Control Panel`, body, [
     row(btn('vc:lock', 'Lock VC', ButtonStyle.Danger, e('lock')),
         btn('vc:unlock', 'Unlock VC', ButtonStyle.Success, e('unlock')),
         btn('vc:hide', 'Hide VC', ButtonStyle.Secondary, e('hide')),
@@ -89,12 +89,12 @@ function vcInterfacePanel(channel, rec, opts = {}) {
 
 // ---------------- Drag panel ----------------
 function dragPanel() {
-  return panel('🧲 Drag Requests', [
-    'Want into a friend\'s custom VC? Use **`/dragme @user`**.',
+  return panel(`${eText('drag')} Drag Requests`, [
+    'Want into a friend\'s custom VC? Use **\`/dragme @user\`**.',
     '',
     '• Open VC → you are moved straight in.',
     '• Locked VC → the owner gets an **Accept / Deny** request here.',
-    '• Don\'t want drag requests into your VC? Toggle **`/denydrags`**.',
+    '• Don\'t want drag requests into your VC? Toggle **\`/denydrags\`**.',
   ].join('\n'), [
     row(btn('main:denydrags', 'Toggle Deny Drags', ButtonStyle.Secondary, e('denydrag')),
         btn('main:vc', 'My VC Panel', ButtonStyle.Primary, e('panel'))),
@@ -102,7 +102,7 @@ function dragPanel() {
 }
 
 function dragRequestPanel(requesterId, ownerId, channelName) {
-  return panel('🧲 Drag Request',
+  return panel(`${eText('drag')} Drag Request`,
     `<@${ownerId}> — <@${requesterId}> wants to join **${channelName}**.`,
     [row(btn(`dragreq:accept:${requesterId}`, 'Accept', ButtonStyle.Success, e('permit')),
          btn(`dragreq:deny:${requesterId}`, 'Deny', ButtonStyle.Danger, e('ban')))],
@@ -113,12 +113,12 @@ function dragRequestPanel(requesterId, ownerId, channelName) {
 function shopPanel(userId, shop, isEphemeral = false) {
   const balance = db.user(userId).leaves;
   const lines = shop.map((i) =>
-    `${i.name} — **${i.price} 🍃** · ${i.hours}h temporary role`
+    `${eText(i.emoji)} **${i.name}** — **${i.price} ${eText('leaf')}** · ${i.hours}h temporary role`
     + (balance >= i.price ? '' : ` · need ${i.price - balance} more`));
-  lines.push('', `💰 **Your balance: ${balance} 🍃**`);
-  return panel('🛒 Leaf Role Shop', lines.join('\n'), [
+  lines.push('', `${eText('money')} **Your balance: ${balance} ${eText('leaf')}**`);
+  return panel(`${eText('shop')} Leaf Role Shop`, lines.join('\n'), [
     selectRow('shop:select', 'Choose a role to purchase…', shop.map((i) => ({
-      value: i.id, label: i.name.replace(/^\S+\s/, ''), emoji: i.name.split(' ')[0],
+      value: i.id, label: i.name, emoji: e(i.emoji),
       description: `${i.price} leaves · ${i.hours}h`,
     }))),
     row(btn('main:leaderboard', 'Leaderboard', ButtonStyle.Secondary, e('trophy')),
@@ -132,18 +132,18 @@ function leaderboardPanel(viewerId) {
     .map(([id]) => [id, db.user(id)]) // normalize legacy/NaN balances
     .sort((a, b) => b[1].leaves - a[1].leaves);
   const top = entries.slice(0, 10);
-  const medals = ['🥇', '🥈', '🥉'];
+  const medals = ['medal1', 'medal2', 'medal3'];
   const max = top[0]?.[1].leaves || 0;
   const body = top.length
     ? top.map(([id, u], i) =>
-        `${medals[i] || `**${i + 1}.**`} <@${id}> — **${u.leaves} 🍃**\n-# ${progressBar(u.leaves, max)}`).join('\n')
+        `${medals[i] ? eText(medals[i]) : `**${i + 1}.**`} <@${id}> — **${u.leaves} ${eText('leaf')}**\n-# ${progressBar(u.leaves, max)}`).join('\n')
     : 'No leaves yet. Chat to trigger leaf drops!';
-  let footer = 'Chat for random 🍃 drops — first claim wins';
+  let footer = `Chat for random ${eText('leaf')} drops — first claim wins`;
   if (viewerId) {
     const rank = entries.findIndex(([id]) => id === viewerId);
-    if (rank >= 0) footer = `Your rank: #${rank + 1} · ${entries[rank][1].leaves} 🍃`;
+    if (rank >= 0) footer = `Your rank: #${rank + 1} · ${entries[rank][1].leaves} ${eText('leaf')}`;
   }
-  return panel('🏆 Leaf Leaderboard', body,
+  return panel(`${eText('trophy')} Leaf Leaderboard`, body,
     [row(btn('main:shop', 'Leaf Shop', ButtonStyle.Success, e('shop')),
          btn('main:balance', 'My Balance', ButtonStyle.Secondary, e('balance')))],
     { accent: THEME.gold, footer });
@@ -151,12 +151,12 @@ function leaderboardPanel(viewerId) {
 
 // ---------------- AFK ----------------
 function afkPanel(userId, afk) {
-  return panel('💤 AFK', `<@${userId}> is now AFK: **${afk.reason}**\n-# Send any message to clear it. Mentions while away are collected.`,
+  return panel(`${eText('afk')} AFK`, `<@${userId}> is now AFK: **${afk.reason}**\n-# Send any message to clear it. Mentions while away are collected.`,
     [], { accent: THEME.warn });
 }
 function afkMentionPanel(userId, afk) {
   const mins = Math.max(1, Math.round((Date.now() - afk.since) / 60000));
-  return panel('💤 AFK', `<@${userId}> is AFK (${mins}m): **${afk.reason}**`, [], { accent: THEME.warn });
+  return panel(`${eText('afk')} AFK`, `<@${userId}> is AFK (${mins}m): **${afk.reason}**`, [], { accent: THEME.warn });
 }
 function welcomeBackPanel(userId, afk) {
   const mins = Math.max(1, Math.round((Date.now() - afk.since) / 60000));
@@ -167,17 +167,17 @@ function welcomeBackPanel(userId, afk) {
       ? `**${mentions.length} mention(s) while away:**\n${mentions.slice(-5).map((m) => `• <@${m.by}> — [jump](${m.url})`).join('\n')}`
       : 'No pings received while you were away.',
   ];
-  return panel('👋 Welcome Back', lines.join('\n'), [], { accent: THEME.leaf });
+  return panel(`${eText('wave')} Welcome Back`, lines.join('\n'), [], { accent: THEME.leaf });
 }
 
 // ---------------- Appeal panel ----------------
 function appealPanel() {
-  return panel('🔇 Voice Mute Assistance', [
+  return panel(`${eText('muted')} Voice Mute Assistance`, [
     'Voice-muted by staff? Use the options below:',
     '',
-    '📋 **Mute Reason** — check your current mute / appeal status',
-    '📝 **Unmute Appeal** — send an appeal to the moderators',
-    '🔓 **Unmute Me** — claim your unmute once an appeal is accepted',
+    `${eText('banlist')} **Mute Reason** — check your current mute / appeal status`,
+    `${eText('appeal')} **Unmute Appeal** — send an appeal to the moderators`,
+    `${eText('unlock')} **Unmute Me** — claim your unmute once an appeal is accepted`,
   ].join('\n'), [
     row(btn('appeal:reason', 'Mute Reason', ButtonStyle.Secondary, e('reason')),
         btn('appeal:open', 'Unmute Appeal', ButtonStyle.Primary, e('appeal')),
@@ -186,7 +186,7 @@ function appealPanel() {
 }
 
 function appealReviewPanel(userId, reason) {
-  return panel('🔇 New Voice Mute Appeal',
+  return panel(`${eText('muted')} New Voice Mute Appeal`,
     `**User:** <@${userId}>\n**Reason:** ${String(reason).slice(0, 500)}`,
     [row(btn(`appealreview:approve:${userId}`, 'Approve & Unmute', ButtonStyle.Success, e('unmute')),
          btn(`appealreview:deny:${userId}`, 'Deny', ButtonStyle.Danger, e('ban')))],
@@ -197,15 +197,15 @@ function appealReviewPanel(userId, reason) {
 function lobbyPanel(lobby) {
   const alive = lobby.alive.length;
   const lines = [
-    `Host: <@${lobby.hostId}> · ${lobby.started ? '🔴 **Live**' : '🟡 **Waiting for players**'}`,
+    `Host: <@${lobby.hostId}> · ${lobby.started ? `${eText('live')} **Live**` : `${eText('waiting')} **Waiting for players**`}`,
     `Players: **${lobby.players.length}** · Alive: **${alive}**`,
     `-# ${progressBar(alive, Math.max(1, lobby.players.length))} alive`,
     '',
     lobby.players.length
-      ? lobby.players.map((id) => `${lobby.alive.includes(id) ? '🟢' : '💀'} <@${id}>${id === lobby.hostId ? ' 👑' : ''}`).join('\n')
+      ? lobby.players.map((id) => `${lobby.alive.includes(id) ? `${eText('online')}` : `${eText('eliminate')}`} <@${id}>${id === lobby.hostId ? ` ${eText('transfer')}` : ''}`).join('\n')
       : 'No players yet — hit Join!',
   ];
-  return panel(`🎲 ${lobby.title || 'Elimination Game'}`, lines.join('\n'), [
+  return panel(`${eText('dice')} ${lobby.title || 'Elimination Game'}`, lines.join('\n'), [
     row(btn('lobby:join', 'Join', ButtonStyle.Success, e('join'), lobby.started),
         btn('lobby:leave', 'Leave', ButtonStyle.Secondary, e('leave')),
         btn('lobby:start', 'Start', ButtonStyle.Primary, e('start'), lobby.started),
@@ -215,47 +215,50 @@ function lobbyPanel(lobby) {
 }
 
 // ---------------- Help (category nav) ----------------
-const HELP_PAGES = {
-  home: ['🍃 Deadline Help', [
-    '**🎙️ Voice** — join ➕ Create VC, control it from the interface tiles.',
-    '**🍃 Leaves** — chat drops, shop temporary roles, leaderboard.',
-    '**🎮 Games** — tic-tac-toe + elimination lobbies.',
-    '**🛠️ Admin** — one-command setup wizard + config.',
+function helpPages() {
+  return {
+  home: [`${eText('leaf')} Deadline Help`, [
+    `**${eText('mic')} Voice** — join ${eText('join')} Create VC, control it from the interface tiles.`,
+    `**${eText('leaf')} Leaves** — chat drops, shop temporary roles, leaderboard.`,
+    `**${eText('games')} Games** — tic-tac-toe + elimination lobbies.`,
+    `**${eText('setup')} Admin** — one-command setup wizard + config.`,
     '',
-    'Every command works 3 ways: `/slash`, `+prefix`, `@Deadline command`.',
+    'Every command works 3 ways: \`/slash\`, \`+prefix\`, \`@Deadline command\`.',
     'Pick a category below.',
   ].join('\n')],
-  vc: ['🎙️ Voice Commands', [
-    '`/vc panel|lock|unlock|hide|unhide|claim|info|banlist`',
-    '`/vc kick|ban|unban|permit|transfer @user`',
-    '`/vc rename|status|bitrate|limit <value>`',
-    '`+vc <action> [@user|value]` · `+lock` `+claim` · `@Deadline vc lock`',
-    '`/dragme @user` · `/denydrags`',
+  vc: [`${eText('mic')} Voice Commands`, [
+    '\`/vc panel|lock|unlock|hide|unhide|claim|info|banlist\`',
+    '\`/vc kick|ban|unban|permit|transfer @user\`',
+    '\`/vc rename|status|bitrate|limit <value>\`',
+    '\`+vc <action> [@user|value]\` · \`+lock\` \`+claim\` · \`@Deadline vc lock\`',
+    '\`/dragme @user\` · \`/denydrags\`',
     '',
-    'Rename has a cooldown. Owner leaves → anyone inside can `/vc claim`.',
+    'Rename has a cooldown. Owner leaves → anyone inside can \`/vc claim\`.',
   ].join('\n')],
-  leaves: ['🍃 Leaf Economy', [
-    'Chat for random 🍃 drops — first claim wins.',
-    '`/balance [@user]` · `/leaderboard` · `/shop`',
-    '`/specialrole give|remove @user @role` (admin, temporary)',
+  leaves: [`${eText('leaf')} Leaf Economy`, [
+    `Chat for random ${eText('leaf')} drops — first claim wins.`,
+    '\`/balance [@user]\` · \`/leaderboard\` · \`/shop\`',
+    '\`/specialrole give|remove @user @role\` (admin, temporary)',
   ].join('\n')],
-  games: ['🎮 Games & Utility', [
-    '`/tictactoe @user` · `/hostgame [title]`',
-    '`/afk [reason]` — mentions are collected while you are away.',
+  games: [`${eText('games')} Games & Utility`, [
+    '\`/tictactoe @user\` · \`/hostgame [title]\`',
+    '\`/afk [reason]\` — mentions are collected while you are away.',
     'Voice-muted? Use the unmute panel to appeal.',
   ].join('\n')],
-  admin: ['🛠️ Admin Setup', [
-    '`/setup wizard` — creates category, interface, drag, unmute + JTC and posts all panels.',
-    '`/setup view` · `/setup panel` · `/setup emojis` · `/setup logs #channel` · `/setup reset`',
-    '`/health` — uptime, ping, queue, emoji status.',
-    '`/setup config` — name template, default limit/bitrate, caps, cooldowns.',
-    '`/setup jtc|appeals|drops` — point at existing channels instead.',
-    '`/appealpanel` — post the mute-appeal panel anywhere.',
+  admin: [`${eText('setup')} Admin Setup`, [
+    '\`/setup wizard\` — creates category, interface, drag, unmute + JTC and posts all panels.',
+    '\`/setup view\` · \`/setup panel\` · \`/setup emojis\` · \`/setup logs #channel\` · \`/setup reset\`',
+    '\`/health\` — uptime, ping, queue, emoji status.',
+    '\`/setup config\` — name template, default limit/bitrate, caps, cooldowns.',
+    '\`/setup jtc|appeals|drops\` — point at existing channels instead.',
+    '\`/appealpanel\` — post the mute-appeal panel anywhere.',
   ].join('\n')],
-};
+  };
+}
 
 function helpPanel(page = 'home') {
-  const [title, body] = HELP_PAGES[page] || HELP_PAGES.home;
+  const pages = helpPages();
+  const [title, body] = pages[page] || pages.home;
   return ephemeral(title, body, [
     row(btn('help:home', 'Home', ButtonStyle.Secondary, e('home')),
         btn('help:vc', 'Voice', ButtonStyle.Primary, e('panel')),
@@ -269,17 +272,17 @@ function helpPanel(page = 'home') {
 function setupSummaryPanel(guild, cfg, notes = []) {
   const ch = (id) => (id ? `<#${id}>` : '— not set');
   const lines = [
-    `📁 **Category:** ${ch(cfg.categoryId)}`,
-    `➕ **Join-to-create:** ${ch(cfg.jtcChannelId)}`,
-    `🎛️ **Interface:** ${ch(cfg.interfaceChannelId)} · 🧲 **Drag:** ${ch(cfg.dragChannelId)} · 🔇 **Unmute:** ${ch(cfg.unmuteChannelId)}`,
-    `📨 **Appeal review:** ${ch(cfg.appealChannelId)} · 🍃 **Drops:** ${cfg.dropChannelId ? ch(cfg.dropChannelId) : 'any channel'}`,
+    `${eText('folder')} **Category:** ${ch(cfg.categoryId)}`,
+    `${eText('join')} **Join-to-create:** ${ch(cfg.jtcChannelId)}`,
+    `${eText('panel')} **Interface:** ${ch(cfg.interfaceChannelId)} · ${eText('drag')} **Drag:** ${ch(cfg.dragChannelId)} · ${eText('muted')} **Unmute:** ${ch(cfg.unmuteChannelId)}`,
+    `${eText('mail')} **Appeal review:** ${ch(cfg.appealChannelId)} · ${eText('leaf')} **Drops:** ${cfg.dropChannelId ? ch(cfg.dropChannelId) : 'any channel'}`,
     '',
     `**VC name:** \`${cfg.vcNameTemplate}\` · **Default limit:** ${cfg.defaultUserLimit || '∞'} · **Bitrate:** ${cfg.defaultBitrateKbps}kbps`,
     `**Max temp VCs:** ${cfg.maxTempVcs} · **Rename cooldown:** ${cfg.renameCooldownSec}s · **Create cooldown:** ${cfg.createCooldownSec}s`,
     `**Empty-delete grace:** ${cfg.emptyDeleteDelaySec}s · **Auto-transfer:** ${cfg.autoTransferMinutes ? `${cfg.autoTransferMinutes}m` : 'off (manual claim)'}`,
     ...notes.map((n) => `\n${n}`),
   ];
-  return ephemeral('🛠️ Deadline Setup', lines.join('\n'), [
+  return ephemeral(`${eText('setup')} Deadline Setup`, lines.join('\n'), [
     row(btn('main:panel', 'Main Panel', ButtonStyle.Primary, e('panel')),
         btn('help:admin', 'Admin', ButtonStyle.Secondary, e('setup'))),
   ], { accent: THEME.admin, thumbnail: guild?.iconURL?.() || undefined });
@@ -288,5 +291,5 @@ function setupSummaryPanel(guild, cfg, notes = []) {
 module.exports = {
   mainPanel, vcInterfacePanel, dragPanel, dragRequestPanel,
   shopPanel, leaderboardPanel, afkPanel, afkMentionPanel, welcomeBackPanel,
-  appealPanel, appealReviewPanel, lobbyPanel, helpPanel, HELP_PAGES, setupSummaryPanel,
+  appealPanel, appealReviewPanel, lobbyPanel, helpPanel, helpPages, setupSummaryPanel,
 };

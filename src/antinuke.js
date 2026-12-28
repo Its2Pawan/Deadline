@@ -25,6 +25,7 @@
 const { AuditLogEvent, EmbedBuilder } = require('discord.js');
 const db = require('./db');
 const logger = require('./logger');
+const { eText } = require('./emojis');
 
 const TIMEOUT_MS = 60 * 60 * 1000;      // 1 hour
 const PUNISH_COOLDOWN_MS = 10 * 60 * 1000; // don't re-punish in-flight entries
@@ -148,7 +149,7 @@ async function punish(client, guild, actorId, breakdown, cfg) {
     .map(([label, n]) => `• ${label}: **${n}**`).join('\n');
   const embed = new EmbedBuilder()
     .setColor(0xed4245)
-    .setTitle('🚨 Antinuke triggered')
+    .setTitle(`${eText('alert')} Antinuke triggered`)
     .setDescription(
       `<@${actorId}> (\`${actorId}\`) performed **${breakdown.total}** destructive actions `
       + `within ${cfg.windowSec}s (threshold ${cfg.threshold}).`)
@@ -157,11 +158,11 @@ async function punish(client, guild, actorId, breakdown, cfg) {
       {
         name: 'Punishment',
         value: [
-          result.memberFound ? null : '⚠️ Actor no longer in server — nothing to punish',
-          result.timedOut ? '⏱️ Timed out for 1 hour' : '❌ Timeout failed',
-          `🧹 Roles stripped: **${result.stripped}**`
+          result.memberFound ? null : `${eText('warning')} Actor no longer in server — nothing to punish`,
+          result.timedOut ? `${eText('timeout')} Timed out for 1 hour` : `${eText('error')} Timeout failed`,
+          `${eText('cleanup')} Roles stripped: **${result.stripped}**`
             + (result.unmanageable ? ` (${result.unmanageable} above bot / managed, left in place)` : ''),
-          ...result.errors.map((e) => `⚠️ ${e}`),
+          ...result.errors.map((e) => `${eText('warning')} ${e}`),
         ].filter(Boolean).join('\n'),
         inline: true,
       },

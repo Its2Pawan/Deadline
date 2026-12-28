@@ -3,6 +3,7 @@ const { PermissionFlagsBits, ChannelType } = require('discord.js');
 const db = require('./db');
 const panels = require('./panels');
 const { userError } = require('./errors');
+const { eText } = require('./emojis');
 
 const isAdmin = (member) => member?.permissions?.has(PermissionFlagsBits.ManageChannels);
 function record(channelId) {
@@ -32,7 +33,7 @@ function controlledVc(member) {
   const channel = member?.voice?.channel;
   if (!channel) return { error: 'Join your temporary voice channel first.' };
   const rec = record(channel.id);
-  if (!rec) return { error: 'That is not a Deadline temporary VC. Join ➕ Create VC to make one.' };
+  if (!rec) return { error: `That is not a Deadline temporary VC. Join ${eText('join')} Create VC to make one.` };
   if (rec.ownerId !== member.id && !isAdmin(member)) {
     return { error: `Only the VC owner (<@${rec.ownerId}>) or staff can do that.` };
   }
@@ -111,7 +112,7 @@ async function vcAction(client, member, action, arg) {
     armCooldown(`${channel.id}:claim`, 60);
     await syncOverwrites(channel, rec);
     db.save();
-    return `👑 You now own **${channel.name}**.`;
+    return `${eText('transfer')} You now own **${channel.name}**.`;
   }
 
   if (action === 'banlist' || action === 'info') {
@@ -120,11 +121,11 @@ async function vcAction(client, member, action, arg) {
     const list = (ids) => (ids.length ? ids.map((id) => `<@${id}>`).join(' ') : 'none');
     return [
       `**${channel.name}** · owner <@${rec.ownerId}>`,
-      `State: ${rec.locked ? '🔒 Locked' : '🔓 Unlocked'} · ${rec.hidden ? '🙈 Hidden' : '👀 Visible'}`,
+      `State: ${rec.locked ? `${eText('lock')} Locked` : `${eText('unlock')} Unlocked`} · ${rec.hidden ? `${eText('hide')} Hidden` : `${eText('unhide')} Visible`}`,
       `Members: ${channel.members.size}${channel.userLimit ? `/${channel.userLimit}` : ''} · Bitrate: ${Math.round(channel.bitrate / 1000)}kbps`,
-      `⛔ **Banned (${rec.banned.length}/${cfg.banListCap}):** ${list(rec.banned)}`,
-      `✅ **Permitted (${rec.permitted.length}/${cfg.permitListCap}):** ${list(rec.permitted)}`,
-      'Unban with `/vc unban @user` (or `+vc unban @user`).',
+      `${eText('ban')} **Banned (${rec.banned.length}/${cfg.banListCap}):** ${list(rec.banned)}`,
+      `${eText('success')} **Permitted (${rec.permitted.length}/${cfg.permitListCap}):** ${list(rec.permitted)}`,
+      'Unban with \`/vc unban @user\` (or \`+vc unban @user\`).',
     ].join('\n');
   }
 
@@ -137,7 +138,7 @@ async function vcAction(client, member, action, arg) {
   }[action] || 0;
   if (cdSeconds && !isAdmin(member)) {
     const left = cooldownRemaining(`${channel.id}:${action}`, cdSeconds);
-    if (left) throw userError(`⏳ **${action}** cooldown — try again in **${left >= 60 ? `${Math.ceil(left / 60)}m` : `${left}s`}**.`);
+    if (left) throw userError(`${eText('cooldown')} **${action}** cooldown — try again in **${left >= 60 ? `${Math.ceil(left / 60)}m` : `${left}s`}**.`);
   }
 
   const targetId = ['kick', 'ban', 'unban', 'permit', 'transfer'].includes(action) ? String(arg || '') : null;
@@ -200,7 +201,7 @@ async function vcAction(client, member, action, arg) {
     }
     case 'rename': {
       const name = String(arg || '').trim().slice(0, 90);
-      if (!name) throw userError('Give a name: `/vc rename <name>`');
+      if (!name) throw userError('Give a name: \`/vc rename <name>\`');
       await channel.setName(name);
       rec.lastRenameAt = Date.now();
       break;
@@ -281,7 +282,7 @@ async function onVoiceStateUpdate(oldState, newState) {
     if (!canManage) {
       console.error('[jtc] missing ManageChannels/MoveMembers permission');
     } else if (guildVcs >= cfg.maxTempVcs) {
-      await member.send(`⚠️ **${guild.name}** hit the custom VC cap (${cfg.maxTempVcs}). Try again in a bit.`).catch(() => {});
+      await member.send(`${eText('warning')} **${guild.name}** hit the custom VC cap (${cfg.maxTempVcs}). Try again in a bit.`).catch(() => {});
       await member.voice.disconnect('VC cap reached').catch(() => {});
     } else if (cdLeft) {
       await member.voice.disconnect('Create cooldown').catch(() => {});
@@ -347,13 +348,13 @@ async function onVoiceStateUpdate(oldState, newState) {
               r.ownerId = next.id;
               await syncOverwrites(fresh, r);
               db.save();
-              await fresh.send(`👑 VC ownership auto-transferred to <@${next.id}> (owner left).`).catch(() => {});
+              await fresh.send(`${eText('transfer')} VC ownership auto-transferred to <@${next.id}> (owner left).`).catch(() => {});
             }
           }
         }, cfg.autoTransferMinutes * 60000);
         t.unref?.();
       }
-      await channel.send(`👑 The VC owner left. Anyone inside can claim it with \`/vc claim\` (or \`+vc claim\`).`).catch(() => {});
+      await channel.send(`${eText('transfer')} The VC owner left. Anyone inside can claim it with \`/vc claim\` (or \`+vc claim\`).`).catch(() => {});
       await claimNote();
     }
     // Empty temp VC cleanup (grace period, cancelled on rejoin).

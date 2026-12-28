@@ -21,7 +21,7 @@ const { userError, isUserError } = require('./errors');
 const {
   isExpiredInteraction, replyOrEdit, updateOrEdit, deferEphemeral, respondError,
 } = require('./interactions');
-const { e } = emojis;
+const { e, eText } = emojis;
 
 /** Prefixes: `+` and `$` always work; PREFIX env adds a custom one. */
 const PREFIXES = [...new Set(['+', '$', process.env.PREFIX].filter(Boolean))];
@@ -69,12 +69,12 @@ function healthPayload() {
   const mem = process.memoryUsage();
   const q = queue.queueStats();
   const em = emojis.status();
-  return ephemeral('💚 Deadline Health', [
+  return ephemeral(`${eText('health')} Deadline Health`, [
     `**Status:** online · **Uptime:** ${fmt(up)} · **Ping:** ${Math.round(client.ws.ping)}ms`,
     `**Guilds:** ${client.guilds.cache.size} · **Shard:** ${client.shard ? client.shard.ids.join(',') : 'single process'}`,
     `**Temp VCs:** ${stats().tempVcs} · **Users tracked:** ${Object.keys(db.data.users).length} · **Leaves:** ${stats().leaves}`,
     `**Queue:** running ${q.running}/${q.concurrency} · waiting ${q.waiting} · done ${q.completed} · retried ${q.retried} · 429s ${q.rateLimited} · failed ${q.failed}`,
-    `**Custom emojis:** ${em.uploaded}/${em.total} uploaded${em.missing.length ? ` (unicode fallback: ${em.missing.join(', ')})` : ''}`,
+    `**Custom emojis:** ${em.uploaded}/${em.total} uploaded${em.missing.length ? ` (missing: ${em.missing.join(', ')})` : ''}`,
     `**Memory:** ${Math.round(mem.rss / 1048576)}MB RSS · **Node:** ${process.version}`,
   ].join('\n'), [], { accent: THEME.leaf, footer: 'Slash, +prefix and @mention all work for every command' });
 }
@@ -95,7 +95,7 @@ async function dragMe(member, target, channel) {
   const needsApproval = rec && rec.locked && rec.ownerId !== member.id && !rec.permitted.includes(member.id);
   if (!needsApproval) {
     await queue.run(() => member.voice.setChannel(dest), { label: 'drag move' });
-    return `🧲 Dragged you into **${dest.name}**.`;
+    return `${eText('drag')} Dragged you into **${dest.name}**.`;
   }
   // Locked VC → owner accept/deny request panel in the drag channel (or here).
   const cfg = db.guild(member.guild.id);
@@ -108,7 +108,7 @@ async function dragMe(member, target, channel) {
     dragRequests.delete(`${member.guild.id}:${member.id}`);
     sent.delete().catch(() => {});
   }, 60000).unref?.();
-  return `🧲 Drag request sent to <@${rec.ownerId}> for **${dest.name}** — waiting for Accept.`;
+  return `${eText('drag')} Drag request sent to <@${rec.ownerId}> for **${dest.name}** — waiting for Accept.`;
 }
 
 // ---------- Shared command core (slash / +prefix / $prefix / @mention) ----------
@@ -147,7 +147,7 @@ async function executeCommand(ctx, cmd, sub, args) {
           { key: 'emojis', label: 'emoji sync' });
         const st = emojis.status();
         return reply(ok([
-          `🎨 Custom emojis: **${st.uploaded}/${st.total}** ready (${r.uploaded} new, ${r.reused} reused).`,
+          `${eText('palette')} Custom emojis: **${st.uploaded}/${st.total}** ready (${r.uploaded} new, ${r.reused} reused).`,
           r.failed.length ? `Failed: ${r.failed.map((f) => `${f.name} (${f.error})`).join('; ')} — unicode fallback active for those.` : 'All buttons now use custom emoji + label.',
           'Already-posted panels pick them up on Refresh / repost.',
         ].join('\n')));
@@ -167,12 +167,12 @@ async function executeCommand(ctx, cmd, sub, args) {
           cfg[field] = field === 'vcNameTemplate' ? String(v).slice(0, 90) : Number(v);
         }
         db.save();
-        return reply(panels.setupSummaryPanel(guild, cfg, ['✅ Config updated.']));
+        return reply(panels.setupSummaryPanel(guild, cfg, [`${eText('success')} Config updated.`]));
       }
       if (action === 'reset') {
         db.data.guilds[guild.id] = {};
         db.save();
-        return reply(ok('Deadline config cleared for this server (channels were left untouched). Run `/setup wizard` to rebuild.'));
+        return reply(ok('Deadline config cleared for this server (channels were left untouched). Run \`/setup wizard\` to rebuild.'));
       }
       if (['jtc', 'appeals', 'drops', 'logs'].includes(action)) {
         const target = ctx.mentions.channels.first() || channel;
@@ -181,7 +181,7 @@ async function executeCommand(ctx, cmd, sub, args) {
         if (action === 'drops') cfg.dropChannelId = target.id;
         if (action === 'logs') cfg.logChannelId = target.id;
         db.save();
-        return reply(panels.setupSummaryPanel(guild, cfg, [`✅ ${action} → <#${target.id}>`]));
+        return reply(panels.setupSummaryPanel(guild, cfg, [`${eText('success')} ${action} → <#${target.id}>`]));
       }
       return reply(panels.setupSummaryPanel(guild, cfg));
     }
@@ -194,7 +194,7 @@ async function executeCommand(ctx, cmd, sub, args) {
         return reply(vc.panelPayload(vcChannel, rec, { ephemeral: ctx.source === 'slash' }));
       }
       if (action === 'info' || action === 'banlist') {
-        return reply(ephemeral('🎙️ VC Info', await vc.vcAction(client, member, action), [], { accent: THEME.vc }));
+        return reply(ephemeral(`${eText('mic')} VC Info`, await vc.vcAction(client, member, action), [], { accent: THEME.vc }));
       }
       const USER_ACTIONS = ['kick', 'ban', 'unban', 'permit', 'transfer'];
       const mentioned = USER_ACTIONS.includes(action)
@@ -213,7 +213,7 @@ async function executeCommand(ctx, cmd, sub, args) {
 
     case 'dragme': {
       const targetUser = ctx.mentions.users.first();
-      if (!targetUser) throw userError('Usage: `/dragme @user` · `+dragme @user` · `@Deadline dragme @user`');
+      if (!targetUser) throw userError('Usage: \`/dragme @user\` · \`+dragme @user\` · \`@Deadline dragme @user\`');
       const target = await guild.members.fetch(targetUser.id);
       return reply(ok(await dragMe(member, target, channel)));
     }
@@ -221,7 +221,7 @@ async function executeCommand(ctx, cmd, sub, args) {
       const u = db.user(user.id);
       u.denyDrags = !u.denyDrags;
       db.save();
-      return reply(ok(`Drags are now **${u.denyDrags ? 'denied 🚫' : 'allowed ✅'}** for your VC.`));
+      return reply(ok(`Drags are now **${u.denyDrags ? `denied ${eText('denydrag')}` : `allowed ${eText('success')}`}** for your VC.`));
     }
     case 'afk': {
       const reason = (args.join(' ') || 'AFK').slice(0, 120);
@@ -236,7 +236,7 @@ async function executeCommand(ctx, cmd, sub, args) {
     }
     case 'balance': case 'bal': {
       const target = ctx.mentions.users.first() || user;
-      return reply(ephemeral('🍃 Balance', `<@${target.id}> has **${db.user(target.id).leaves} leaves**.`,
+      return reply(ephemeral(`${eText('leaf')} Balance`, `<@${target.id}> has **${db.user(target.id).leaves} leaves**.`,
         [row(btn('main:shop', 'Leaf Shop', ButtonStyle.Success, e('shop')),
              btn('main:leaderboard', 'Leaderboard', ButtonStyle.Secondary, e('trophy')))],
         { accent: THEME.leaf }));
@@ -249,7 +249,7 @@ async function executeCommand(ctx, cmd, sub, args) {
       const action = (sub || '').toLowerCase();
       const targetUser = ctx.mentions.users.first();
       const role = ctx.mentions.roles.first();
-      if (!targetUser || !role) throw userError('Usage: `+specialrole give @user @role <hours>`');
+      if (!targetUser || !role) throw userError('Usage: \`+specialrole give @user @role <hours>\`');
       if (role.managed || role.id === guild.id) throw userError('Pick a normal assignable role.');
       if (guild.members.me.roles.highest.position <= role.position) {
         throw userError('My highest role must be above that role.');
@@ -269,11 +269,11 @@ async function executeCommand(ctx, cmd, sub, args) {
 
     case 'tictactoe': case 'ttt': {
       const opponent = ctx.mentions.users.first();
-      if (!opponent || opponent.bot || opponent.id === user.id) throw userError('Challenge another human: `+tictactoe @user`');
+      if (!opponent || opponent.bot || opponent.id === user.id) throw userError('Challenge another human: \`+tictactoe @user\`');
       const game = { x: user.id, o: opponent.id, board: Array(9).fill(null), turn: 'X' };
       const sent = await channel.send(feat.tttPayload(game));
       feat.games.set(sent.id, game);
-      if (ctx.source === 'slash') return reply(ok('🎮 Game started below.'));
+      if (ctx.source === 'slash') return reply(ok(`${eText('games')} Game started below.`));
       return undefined;
     }
     case 'hostgame': {
@@ -285,7 +285,7 @@ async function executeCommand(ctx, cmd, sub, args) {
       const sent = await channel.send(feat.lobbyPayload(lobby));
       db.data.lobbies[sent.id] = lobby;
       db.save();
-      if (ctx.source === 'slash') return reply(ok('🎲 Lobby created below.'));
+      if (ctx.source === 'slash') return reply(ok(`${eText('dice')} Lobby created below.`));
       return undefined;
     }
     case 'appealpanel': {
@@ -301,7 +301,7 @@ async function executeCommand(ctx, cmd, sub, args) {
       if (a === 'off') cfg.antinuke.enabled = false;
       if (a === 'whitelist') { const u = ctx.mentions.users.first(); if (u && !cfg.antinuke.whitelist.includes(u.id)) cfg.antinuke.whitelist.push(u.id); }
       db.save();
-      return reply(ok(`🛡️ Antinuke ${cfg.antinuke.enabled ? 'ON' : 'OFF'} · threshold ${cfg.antinuke.threshold}/${cfg.antinuke.windowSec}s · whitelist ${cfg.antinuke.whitelist.length}`));
+      return reply(ok(`${eText('shield')} Antinuke ${cfg.antinuke.enabled ? 'ON' : 'OFF'} · threshold ${cfg.antinuke.threshold}/${cfg.antinuke.windowSec}s · whitelist ${cfg.antinuke.whitelist.length}`));
     }
     case 'automod': {
       needAdmin();
@@ -311,12 +311,17 @@ async function executeCommand(ctx, cmd, sub, args) {
       if (a === 'off') cfg.automod.enabled = false;
       db.save();
       if (a === 'rules') return reply(ok(automod.RULES.map((r) => `${r.id} · ${r.category} · ${r.action}`).join('\n').slice(0, 3900)));
-      return reply(ok(`🤖 Automod ${cfg.automod.enabled ? 'ON' : 'OFF'} · ${automod.RULES.length} rules · owner ping = 1 min timeout`));
+      if (a === 'setup') {
+        const r = await automod.ensureNativeRules(guild, cfg);
+        return reply(ok(`${eText('automod')} Native AutoMod rules: **${r.created} created, ${r.reused} already there**`
+          + (r.failed.length ? `, ${r.failed.length} failed (${r.failed.map((f) => f.name).join(', ')}) — check Manage Server permission / rule limits.` : '.')));
+      }
+      return reply(ok(`${eText('automod')} Automod ${cfg.automod.enabled ? 'ON' : 'OFF'} · ${automod.RULES.length} rules · owner ping = 1 min timeout`));
     }
     case 'ticket': {
       const a = (sub || 'open').toLowerCase();
-      if (a === 'setup') { needAdmin(); await ticket.setupTicket(guild, channel); return reply(ok('🎫 Ticket panel setup done.')); }
-      throw userError('Use the ticket panel buttons, or `/ticket setup` (admin).');
+      if (a === 'setup') { needAdmin(); await ticket.setupTicket(guild, channel); return reply(ok(`${eText('ticket')} Ticket panel setup done.`)); }
+      throw userError('Use the ticket panel buttons, or \`/ticket setup\` (admin).');
     }
     case 'admin': {
       needAdmin();
@@ -433,7 +438,7 @@ async function onButton(i) {
     if (action === 'shop') return i.reply(feat.shopPayload(i.user.id, true));
     if (action === 'leaderboard') return i.reply(feat.leaderboardPayload(i.user.id));
     if (action === 'balance') {
-      return i.reply(ephemeral('🍃 Balance', `You have **${db.user(i.user.id).leaves} leaves**.`));
+      return i.reply(ephemeral(`${eText('leaf')} Balance`, `You have **${db.user(i.user.id).leaves} leaves**.`));
     }
     if (action === 'afk') return i.showModal(modal('afkmodal', 'Set AFK', 'reason', 'AFK reason', 'brb', false));
     if (action === 'games') return i.reply(panels.helpPanel('games'));
@@ -443,14 +448,14 @@ async function onButton(i) {
       const u = db.user(i.user.id);
       u.denyDrags = !u.denyDrags;
       db.save();
-      return i.reply(ok(`Drags are now **${u.denyDrags ? 'denied 🚫' : 'allowed ✅'}**.`));
+      return i.reply(ok(`Drags are now **${u.denyDrags ? `denied ${eText('denydrag')}` : `allowed ${eText('success')}`}**.`));
     }
   }
 
   if (ns === 'vc') {
     const needsUser = ['kick', 'ban', 'permit', 'transfer', 'unban'];
     if (needsUser.includes(action)) {
-      return i.reply(ephemeral(`🎙️ ${action} user`, 'Pick a user:',
+      return i.reply(ephemeral(`${eText('mic')} ${action} user`, 'Pick a user:',
         [userSelectRow(`vcselect:${action}`, `Select user to ${action}`)], { accent: THEME.vc }));
     }
     const needsValue = {
@@ -462,7 +467,7 @@ async function onButton(i) {
         needsValue[action], '', action !== 'status'));
     }
     if (action === 'banlist' || action === 'info') {
-      return i.reply(ephemeral('🎙️ VC Info', await vc.vcAction(client, i.member, action),
+      return i.reply(ephemeral(`${eText('mic')} VC Info`, await vc.vcAction(client, i.member, action),
         [], { accent: THEME.vc }));
     }
     if (action === 'refresh') {
@@ -473,7 +478,7 @@ async function onButton(i) {
       return undefined;
     }
     if (!['lock', 'unlock', 'hide', 'unhide', 'claim'].includes(action)) {
-      return i.reply(err('This panel is outdated — run `/setup panel` for a fresh one.'));
+      return i.reply(err('This panel is outdated — run \`/setup panel\` for a fresh one.'));
     }
     await deferEphemeral(i); // overwrite sync can exceed the 3s ack window
     const result = await vc.vcAction(client, i.member, action);
@@ -495,25 +500,25 @@ async function onButton(i) {
     }
     dragRequests.delete(key);
     if (verdict === 'deny') {
-      return updateOrEdit(i, panel('🧲 Drag Denied', `<@${requesterId}>'s drag request was denied by <@${i.user.id}>.`,
+      return updateOrEdit(i, panel(`${eText('drag')} Drag Denied`, `<@${requesterId}>'s drag request was denied by <@${i.user.id}>.`,
         [], { accent: THEME.danger }));
     }
     await i.deferUpdate();
     const requester = await i.guild.members.fetch(requesterId).catch(() => null);
     const dest = await i.guild.channels.fetch(req.destId).catch(() => null);
     if (!requester?.voice.channel || !dest) {
-      return updateOrEdit(i, panel('🧲 Drag Failed', 'Requester left voice or the VC is gone.', [], { accent: THEME.danger }));
+      return updateOrEdit(i, panel(`${eText('drag')} Drag Failed`, 'Requester left voice or the VC is gone.', [], { accent: THEME.danger }));
     }
     await queue.run(() => requester.voice.setChannel(dest), { label: 'drag accept move' });
-    return updateOrEdit(i, panel('🧲 Drag Accepted',
+    return updateOrEdit(i, panel(`${eText('drag')} Drag Accepted`,
       `<@${requesterId}> was dragged into **${dest.name}** by <@${i.user.id}>.`, [], { accent: THEME.leaf }));
   }
 
   if (ns === 'drop' && action === 'claim') {
     const amount = feat.claimDrop(i.message.id, i.user.id);
     if (!amount) return i.reply(err('Too late — this drop was already claimed or expired.'));
-    return updateOrEdit(i, panel('🍃 Leaf Drop Claimed',
-      `<@${i.user.id}> claimed **${amount} leaves**! Balance: **${db.user(i.user.id).leaves} 🍃**`,
+    return updateOrEdit(i, panel(`${eText('leaf')} Leaf Drop Claimed`,
+      `<@${i.user.id}> claimed **${amount} leaves**! Balance: **${db.user(i.user.id).leaves} ${eText('leaf')}**`,
       [], { accent: THEME.leaf }));
   }
 
@@ -552,7 +557,7 @@ async function onButton(i) {
       if (!isHost) return i.reply(err('Only the host can eliminate.'));
       if (!lobby.started) return i.reply(err('Start the game first.'));
       if (lobby.alive.length <= 1) return i.reply(err('Only one player left.'));
-      return i.reply(ephemeral('💀 Eliminate', 'Pick who gets eliminated:',
+      return i.reply(ephemeral(`${eText('eliminate')} Eliminate`, 'Pick who gets eliminated:',
         [selectRow(`lobbyselect:${i.message.id}`, 'Choose a player…',
           lobby.alive.map((id) => ({ value: id, label: `Player ${id.slice(-4)}`, description: `<@${id}>`, emoji: e('eliminate') })))],
         { accent: THEME.game }));
@@ -560,7 +565,7 @@ async function onButton(i) {
       if (!isHost) return i.reply(err('Only the host can end the game.'));
       delete db.data.lobbies[i.message.id];
       db.save();
-      return updateOrEdit(i, panel('🛑 Game Ended', `Host <@${lobby.hostId}> ended **${lobby.title}**.`, [], { accent: THEME.game }));
+      return updateOrEdit(i, panel(`${eText('end')} Game Ended`, `Host <@${lobby.hostId}> ended **${lobby.title}**.`, [], { accent: THEME.game }));
     }
     db.save();
     return updateOrEdit(i, feat.lobbyPayload(lobby));
@@ -571,8 +576,8 @@ async function onButton(i) {
     const appeal = db.data.appeals[key];
     if (action === 'reason') {
       const muted = i.member.voice?.serverMute;
-      return i.reply(ephemeral('📋 Mute Status', [
-        muted ? '🔇 You are currently **server-muted** in voice.' : '🔊 You are not server-muted right now.',
+      return i.reply(ephemeral(`${eText('banlist')} Mute Status`, [
+        muted ? `${eText('muted')} You are currently **server-muted** in voice.` : `${eText('volume')} You are not server-muted right now.`,
         appeal ? `Appeal: **${appeal.status}** — “${appeal.reason}”` : 'No appeal on record.',
       ].join('\n'), [], { accent: THEME.danger }));
     }
@@ -585,7 +590,7 @@ async function onButton(i) {
       await i.member.voice.setMute(false, 'Mute appeal approved — claimed').catch(() => {});
       delete db.data.appeals[key];
       db.save();
-      return replyOrEdit(i, ok('🔓 Unmuted. Be nice in VC!'));
+      return replyOrEdit(i, ok(`${eText('unlock')} Unmuted. Be nice in VC!`));
     }
     // open
     if (!i.member.voice?.serverMute) {
@@ -611,13 +616,13 @@ async function onButton(i) {
     }
     db.save();
     logger.info('appeal', `${verdict} for ${userId} by ${i.user.tag}`, i.guild.id);
-    return updateOrEdit(i, panel('🔇 Mute Appeal Reviewed',
-      `<@${userId}>'s appeal was **${verdict === 'approve' ? 'approved ✅ (unmuted if in VC, else claim via Unmute Me)' : 'denied ❌'}** by <@${i.user.id}>.`,
+    return updateOrEdit(i, panel(`${eText('muted')} Mute Appeal Reviewed`,
+      `<@${userId}>'s appeal was **${verdict === 'approve' ? `approved ${eText('success')} (unmuted if in VC, else claim via Unmute Me)` : `denied ${eText('error')}`}** by <@${i.user.id}>.`,
       [], { accent: verdict === 'approve' ? THEME.leaf : THEME.danger }));
   }
   // Unknown/legacy component (old panel, another bot's button): ack it,
   // otherwise Discord shows "interaction failed" and logs Unknown interaction.
-  return i.reply(err('This panel is outdated — run `/setup panel` for a fresh one.'));
+  return i.reply(err('This panel is outdated — run \`/setup panel\` for a fresh one.'));
 }
 
 async function onSelect(i) {
@@ -627,7 +632,7 @@ async function onSelect(i) {
     await i.deferUpdate();
     const targetId = i.values[0];
     const result = await vc.vcAction(client, i.member, action, targetId);
-    return updateOrEdit(i, ephemeral('🍃 Done', result, [], { accent: THEME.vc }));
+    return updateOrEdit(i, ephemeral(`${eText('leaf')} Done`, result, [], { accent: THEME.vc }));
   }
   if (ns === 'shop') {
     await i.deferUpdate(); // role create/add can exceed the 3s ack window
@@ -652,10 +657,10 @@ async function onSelect(i) {
     await i.deferUpdate();
     const msg = await i.channel.messages.fetch(action).catch(() => null);
     if (msg) await msg.edit(feat.lobbyPayload(lobby)).catch(() => {});
-    const left = lobby.alive.length === 1 ? `\n🏆 <@${lobby.alive[0]}> wins the game!` : '';
-    return updateOrEdit(i, ephemeral('💀 Elimination', `<@${victim}> was eliminated!${left}`, [], { accent: THEME.game }));
+    const left = lobby.alive.length === 1 ? `\n${eText('trophy')} <@${lobby.alive[0]}> wins the game!` : '';
+    return updateOrEdit(i, ephemeral(`${eText('eliminate')} Elimination`, `<@${victim}> was eliminated!${left}`, [], { accent: THEME.game }));
   }
-  return i.reply(err('This panel is outdated — run `/setup panel` for a fresh one.'));
+  return i.reply(err('This panel is outdated — run \`/setup panel\` for a fresh one.'));
 }
 
 async function onModal(i) {
@@ -679,7 +684,7 @@ async function onModal(i) {
     const cfg = db.guild(i.guild.id);
     const channelId = cfg.appealChannelId || process.env.APPEAL_CHANNEL_ID;
     const channel = channelId ? await i.guild.channels.fetch(channelId).catch(() => null) : null;
-    if (!channel) throw userError('Appeal channel not set. Ask an admin to run `/setup wizard`.');
+    if (!channel) throw userError('Appeal channel not set. Ask an admin to run \`/setup wizard\`.');
     db.data.appeals[`${i.guild.id}:${i.user.id}`] = { status: 'pending', reason, at: Date.now() };
     db.save();
     await channel.send(panels.appealReviewPanel(i.user.id, reason));
@@ -699,7 +704,7 @@ client.on('interactionCreate', async (interaction) => {
     else return undefined;
     // Safety net: an unacknowledged interaction shows "interaction failed".
     if (!interaction.deferred && !interaction.replied) {
-      await interaction.reply(err('This panel is outdated — run `/setup panel` for a fresh one.')).catch(() => {});
+      await interaction.reply(err('This panel is outdated — run \`/setup panel\` for a fresh one.')).catch(() => {});
     }
   } catch (e) {
     if (isExpiredInteraction(e)) {
@@ -752,7 +757,7 @@ client.on('messageCreate', async (message) => {
   } catch (e) {
     if (isUserError(e)) logger.warn('message', e.message, message.guild.id);
     else logger.error('message', e.stack || e.message, message.guild.id);
-    await message.reply(panel('⚠️ Deadline', e.message || 'Something went wrong.', [], { accent: THEME.danger })).catch(() => {});
+    await message.reply(panel(`${eText('warning')} Deadline`, e.message || 'Something went wrong.', [], { accent: THEME.danger })).catch(() => {});
   }
 });
 
@@ -762,17 +767,24 @@ client.on('voiceStateUpdate', (oldState, newState) => {
     .catch((e) => logger.error('voice', e.message, newState.guild.id));
 });
 
+client.on('guildCreate', (guild) => {
+  automod.ensureNativeRules(guild, db.guild(guild.id)).catch(() => {});
+});
+
 client.once('ready', async () => {
-  logger.info('ready', `🍃 Deadline online as ${client.user.tag} · prefixes ${PREFIXES.join(' ')} + @mention · guilds ${client.guilds.cache.size}`);
-  // Custom emojis: auto-upload application emojis, unicode fallback on failure.
+  logger.info('ready', `${eText('leaf')} Deadline online as ${client.user.tag} · prefixes ${PREFIXES.join(' ')} + @mention · guilds ${client.guilds.cache.size}`);
+  // Custom emojis: auto-upload application emojis; no unicode fallback.
   const r = await queue.run(() => emojis.syncEmojis(client), { key: 'emojis', label: 'emoji sync' })
     .catch((e) => ({ failed: [{ name: '*', error: e.message }] }));
-  if (r.skipped) logger.info('emoji', `auto-upload skipped (${r.skipped}); unicode fallback active`);
+  if (r.skipped) logger.info('emoji', `auto-upload skipped (${r.skipped}); icons absent until sync`);
   else logger.info('emoji', `custom emojis: ${r.uploaded} uploaded, ${r.reused} reused, ${r.failed.length} failed`);
   if (r.failed.length) logger.warn('emoji', `failed: ${r.failed.map((f) => `${f.name}:${f.error}`).join('; ')}`);
   const rec = await vc.reconcileTempVcs(client).catch(()=>null);
   if (rec) logger.info('reconcile', `temp VCs kept=${rec.kept} pruned=${rec.pruned} empty-scheduled=${rec.scheduled}`);
   setInterval(()=>vc.reconcileTempVcs(client).catch(()=>{}), 5*60e3).unref?.();
+  for (const guild of client.guilds.cache.values()) {
+    automod.ensureNativeRules(guild, db.guild(guild.id)).catch(() => {});
+  }
   feat.sweepTempRoles(client).catch(() => {});
   setInterval(() => feat.sweepTempRoles(client).catch(() => {}), 60e3).unref?.();
 });

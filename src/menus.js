@@ -13,30 +13,33 @@ const { PermissionFlagsBits } = require('discord.js');
 const db = require('./db');
 const { ephemeral, err, selectRow, THEME } = require('./components');
 const { updateOrEdit } = require('./interactions');
+const { e, eText } = require('./emojis');
 
 const MENU_ID = 'admin:menu';
 
-const PAGES = [
-  { value: 'home', label: 'Overview', emoji: '🏠', description: 'Status of every admin system' },
-  { value: 'setup', label: 'Setup', emoji: '🛠️', description: 'Channels, VC defaults, wizard' },
-  { value: 'automod', label: 'AutoMod', emoji: '🤖', description: 'Spam, links, invites, caps, mentions' },
-  { value: 'antinuke', label: 'Anti-Nuke', emoji: '🛡️', description: 'Mass ban/kick/channel-delete protection' },
-  { value: 'ticket', label: 'Tickets', emoji: '🎫', description: 'Support ticket panel & transcripts' },
+// Built per-render so select options carry the uploaded application
+// emojis (e() is empty until startup sync finishes — never unicode).
+const pages = () => [
+  { value: 'home', label: 'Overview', emoji: e('home'), description: 'Status of every admin system' },
+  { value: 'setup', label: 'Setup', emoji: e('setup'), description: 'Channels, VC defaults, wizard' },
+  { value: 'automod', label: 'AutoMod', emoji: e('automod'), description: 'Spam, links, invites, caps, mentions' },
+  { value: 'antinuke', label: 'Anti-Nuke', emoji: e('shield'), description: 'Mass ban/kick/channel-delete protection' },
+  { value: 'ticket', label: 'Tickets', emoji: e('ticket'), description: 'Support ticket panel & transcripts' },
 ];
 
 const ch = (id) => (id ? `<#${id}>` : '— not set');
 const role = (id) => (id ? `<@&${id}>` : '— not set');
-const onOff = (v) => (v ? '✅ on' : '❌ off');
-const configured = (obj) => (obj && typeof obj === 'object' ? onOff(obj.enabled) : '⚠️ not configured');
+const onOff = (v) => (v ? `${eText('success')} on` : `${eText('error')} off`);
+const configured = (obj) => (obj && typeof obj === 'object' ? onOff(obj.enabled) : `${eText('warning')} not configured`);
 
 // ---------------- Sub-panel bodies ----------------
 function homeBody(cfg) {
   return [
-    `🛠️ **Setup:** ${cfg.jtcChannelId ? '✅ ready' : '⚠️ run `/setup wizard`'}`,
-    `🤖 **AutoMod:** ${configured(cfg.automod)}`,
-    `🛡️ **Anti-Nuke:** ${configured(cfg.antinuke)}`,
-    `🎫 **Tickets:** ${configured(cfg.ticket)}`,
-    `📋 **Log channel:** ${ch(cfg.logChannelId)}`,
+    `${eText('setup')} **Setup:** ${cfg.jtcChannelId ? `${eText('success')} ready` : `${eText('warning')} run \`/setup wizard\``}`,
+    `${eText('automod')} **AutoMod:** ${configured(cfg.automod)}`,
+    `${eText('shield')} **Anti-Nuke:** ${configured(cfg.antinuke)}`,
+    `${eText('ticket')} **Tickets:** ${configured(cfg.ticket)}`,
+    `${eText('banlist')} **Log channel:** ${ch(cfg.logChannelId)}`,
     '',
     'Pick a system below to view its settings.',
   ].join('\n');
@@ -44,78 +47,79 @@ function homeBody(cfg) {
 
 function setupBody(cfg) {
   return [
-    `📁 **Category:** ${ch(cfg.categoryId)}`,
-    `➕ **Join-to-create:** ${ch(cfg.jtcChannelId)}`,
-    `🎛️ **Interface:** ${ch(cfg.interfaceChannelId)} · 🧲 **Drag:** ${ch(cfg.dragChannelId)} · 🔇 **Unmute:** ${ch(cfg.unmuteChannelId)}`,
-    `📨 **Appeal review:** ${ch(cfg.appealChannelId)} · 🍃 **Drops:** ${cfg.dropChannelId ? ch(cfg.dropChannelId) : 'any channel'}`,
-    `📋 **Logs:** ${ch(cfg.logChannelId)}`,
+    `${eText('folder')} **Category:** ${ch(cfg.categoryId)}`,
+    `${eText('join')} **Join-to-create:** ${ch(cfg.jtcChannelId)}`,
+    `${eText('panel')} **Interface:** ${ch(cfg.interfaceChannelId)} · ${eText('drag')} **Drag:** ${ch(cfg.dragChannelId)} · ${eText('muted')} **Unmute:** ${ch(cfg.unmuteChannelId)}`,
+    `${eText('mail')} **Appeal review:** ${ch(cfg.appealChannelId)} · ${eText('leaf')} **Drops:** ${cfg.dropChannelId ? ch(cfg.dropChannelId) : 'any channel'}`,
+    `${eText('banlist')} **Logs:** ${ch(cfg.logChannelId)}`,
     '',
     `**VC name:** \`${cfg.vcNameTemplate}\` · **Default limit:** ${cfg.defaultUserLimit || '∞'} · **Bitrate:** ${cfg.defaultBitrateKbps}kbps`,
     `**Max temp VCs:** ${cfg.maxTempVcs} · **Rename cooldown:** ${cfg.renameCooldownSec}s · **Create cooldown:** ${cfg.createCooldownSec}s`,
     '',
-    'Change with `/setup wizard`, `/setup config`, `/setup logs #channel`.',
+    'Change with \`/setup wizard\`, \`/setup config\`, \`/setup logs #channel\`.',
   ].join('\n');
 }
 
 function automodBody(cfg) {
   const a = cfg.automod;
   if (!a || typeof a !== 'object') {
-    return '⚠️ **AutoMod is not configured yet** for this server.\n\n'
+    return `${eText('warning')} **AutoMod is not configured yet** for this server.\n\n`
       + 'Once enabled it can filter spam, links, Discord invites, '
       + 'excessive caps and mass mentions, and log every action.';
   }
   return [
     `**Status:** ${onOff(a.enabled)}`,
-    `🚫 **Anti-spam:** ${onOff(a.antiSpam)} · 🔗 **Anti-link:** ${onOff(a.antiLink)} · 📨 **Anti-invite:** ${onOff(a.antiInvite)}`,
-    `🔠 **Anti-caps:** ${onOff(a.antiCaps)}${a.capsPercent ? ` (>${a.capsPercent}%)` : ''}`
-      + ` · 📣 **Max mentions:** ${a.maxMentions ?? '—'}`,
-    `📋 **Log channel:** ${ch(a.logChannelId || cfg.logChannelId)}`,
+    `${eText('denydrag')} **Anti-spam:** ${onOff(a.antiSpam)} · ${eText('link')} **Anti-link:** ${onOff(a.antiLink)} · ${eText('mail')} **Anti-invite:** ${onOff(a.antiInvite)}`,
+    `${eText('caps')} **Anti-caps:** ${onOff(a.antiCaps)}${a.capsPercent ? ` (>${a.capsPercent}%)` : ''}`
+      + ` · ${eText('announce')} **Max mentions:** ${a.maxMentions ?? '—'}`,
+    `${eText('banlist')} **Log channel:** ${ch(a.logChannelId || cfg.logChannelId)}`,
     ...(Array.isArray(a.whitelistChannelIds) && a.whitelistChannelIds.length
-      ? [`✅ **Whitelisted channels:** ${a.whitelistChannelIds.map(ch).join(' ')}`] : []),
+      ? [`${eText('success')} **Whitelisted channels:** ${a.whitelistChannelIds.map(ch).join(' ')}`] : []),
   ].join('\n');
 }
 
 function antinukeBody(cfg) {
   const n = cfg.antinuke;
   if (!n || typeof n !== 'object') {
-    return '⚠️ **Anti-Nuke is not configured yet** for this server.\n\n'
+    return `${eText('warning')} **Anti-Nuke is not configured yet** for this server.\n\n`
       + 'Once enabled it watches for mass bans/kicks and channel/role '
       + 'deletions and strips the offender\'s permissions automatically.';
   }
   const limit = (label, v) => `${label}: **${v ?? '—'}**`;
   return [
     `**Status:** ${onOff(n.enabled)}`,
-    `⛔ ${limit('Ban limit', n.banLimit)} · 👢 ${limit('Kick limit', n.kickLimit)}`
-      + ` · 📁 ${limit('Channel-delete limit', n.channelDeleteLimit)} · 🎭 ${limit('Role-delete limit', n.roleDeleteLimit)}`,
-    `⏱️ **Window:** ${n.windowSec ?? '—'}s · ⚡ **Punishment:** ${n.punishment || 'strip roles'}`,
-    `👑 **Whitelisted:** ${Array.isArray(n.whitelist) && n.whitelist.length
+    `${eText('ban')} ${limit('Ban limit', n.banLimit)} · ${eText('kick')} ${limit('Kick limit', n.kickLimit)}`
+      + ` · ${eText('folder')} ${limit('Channel-delete limit', n.channelDeleteLimit)} · ${eText('role')} ${limit('Role-delete limit', n.roleDeleteLimit)}`,
+    `${eText('timeout')} **Window:** ${n.windowSec ?? '—'}s · ${eText('bolt')} **Punishment:** ${n.punishment || 'strip roles'}`,
+    `${eText('transfer')} **Whitelisted:** ${Array.isArray(n.whitelist) && n.whitelist.length
       ? n.whitelist.map((id) => `<@${id}>`).join(' ') : '— server owner only'}`,
-    `📋 **Log channel:** ${ch(n.logChannelId || cfg.logChannelId)}`,
+    `${eText('banlist')} **Log channel:** ${ch(n.logChannelId || cfg.logChannelId)}`,
   ].join('\n');
 }
 
 function ticketBody(cfg) {
   const t = cfg.ticket;
   if (!t || typeof t !== 'object') {
-    return '⚠️ **Tickets are not configured yet** for this server.\n\n'
+    return `${eText('warning')} **Tickets are not configured yet** for this server.\n\n`
       + 'Once enabled, members open private support channels from a '
       + 'panel and staff close them with a saved transcript.';
   }
   return [
     `**Status:** ${onOff(t.enabled)}`,
-    `🎫 **Panel channel:** ${ch(t.panelChannelId)} · 📁 **Ticket category:** ${ch(t.categoryId)}`,
-    `🧑‍💼 **Support role:** ${role(t.supportRoleId)}`,
-    `📜 **Transcript/log channel:** ${ch(t.transcriptChannelId || t.logChannelId || cfg.logChannelId)}`,
-    `🔢 **Max open per user:** ${t.maxOpenPerUser ?? 1}`
-      + (t.welcomeMessage ? `\n💬 **Welcome message:** ${String(t.welcomeMessage).slice(0, 200)}` : ''),
+    `${eText('ticket')} **Panel channel:** ${ch(t.panelChannelId)} · ${eText('folder')} **Ticket category:** ${ch(t.categoryId)}`,
+    `${eText('support')} **Support role:** ${role(t.supportRoleId)}`,
+    `${eText('transcript')} **Transcript/log channel:** ${ch(t.transcriptChannelId || t.logChannelId || cfg.logChannelId)}`,
+    `${eText('number')} **Max open per user:** ${t.maxOpenPerUser ?? 1}`
+      + (t.welcomeMessage ? `\n${eText('status')} **Welcome message:** ${String(t.welcomeMessage).slice(0, 200)}` : ''),
   ].join('\n');
 }
 
 const BODIES = { home: homeBody, setup: setupBody, automod: automodBody, antinuke: antinukeBody, ticket: ticketBody };
-const TITLES = {
-  home: '🛠️ Admin Menu', setup: '🛠️ Setup', automod: '🤖 AutoMod',
-  antinuke: '🛡️ Anti-Nuke', ticket: '🎫 Tickets',
-};
+const titleFor = (page) => ({
+  home: `${eText('setup')} Admin Menu`, setup: `${eText('setup')} Setup`,
+  automod: `${eText('automod')} AutoMod`, antinuke: `${eText('shield')} Anti-Nuke`,
+  ticket: `${eText('ticket')} Tickets`,
+}[page]);
 const ACCENTS = {
   home: THEME.admin, setup: THEME.admin, automod: THEME.vc,
   antinuke: THEME.danger, ticket: THEME.gold,
@@ -128,8 +132,8 @@ const ACCENTS = {
 function adminMenuPayload(guild, cfg, page = 'home') {
   const current = BODIES[page] ? page : 'home';
   const safeCfg = cfg && typeof cfg === 'object' ? cfg : {};
-  return ephemeral(TITLES[current], BODIES[current](safeCfg), [
-    selectRow(MENU_ID, `Admin menu — currently: ${PAGES.find((p) => p.value === current).label}`, PAGES),
+  return ephemeral(titleFor(current), BODIES[current](safeCfg), [
+    selectRow(MENU_ID, `Admin menu — currently: ${pages().find((p) => p.value === current).label}`, pages()),
   ], {
     accent: ACCENTS[current],
     thumbnail: guild?.iconURL?.() || undefined,
@@ -161,4 +165,4 @@ async function handleMenuSelect(interaction) {
   return true;
 }
 
-module.exports = { adminMenuPayload, handleMenuSelect, MENU_ID, PAGES };
+module.exports = { adminMenuPayload, handleMenuSelect, MENU_ID, pages };

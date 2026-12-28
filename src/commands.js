@@ -90,6 +90,7 @@ const commands = [
     .addSubcommand((s) => s.setName('on').setDescription('Enable automod'))
     .addSubcommand((s) => s.setName('off').setDescription('Disable automod'))
     .addSubcommand((s) => s.setName('rules').setDescription('List all 75 rules'))
+    .addSubcommand((s) => s.setName('setup').setDescription('Create Discord native AutoMod rules'))
     .addSubcommand((s) => s.setName('view').setDescription('View automod config')),
   new SlashCommandBuilder().setName('ticket').setDescription('Ticket system')
     .addSubcommand((s) => s.setName('setup').setDescription('Setup ticket panel (admin)'))
