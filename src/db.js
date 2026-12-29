@@ -30,6 +30,7 @@ const guildDefaults = () => ({
   // per-type logs (Staff channels): mod/channel/role/voice/message/member/server
   logs: { mod: null, channel: null, role: null, voice: null, message: null, member: null, server: null },
   invites: { enabled: true, logChannelId: null, fakeDays: 7 },
+  autoReact: { users: {} }, // userId -> custom emoji name, bot reacts to their messages
   levels: {
     enabled: true, announceChannelId: null, xpMin: 15, xpMax: 25,
     cooldownSec: 60, voiceXpPerMin: 5, roleRewards: {}, noXpChannels: [],

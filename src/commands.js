@@ -125,6 +125,14 @@ const commands = [
     .addSubcommand((s) => s.setName('announce').setDescription('Set level-up announce channel')
       .addChannelOption((o) => o.setName('channel').setDescription('Announce channel').setRequired(true).addChannelTypes(ChannelType.GuildText)))
     .addSubcommand((s) => s.setName('view').setDescription('View level config')),
+  new SlashCommandBuilder().setName('autoreact').setDescription('Auto-reaction on a user messages (admin)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((s) => s.setName('list').setDescription('List auto-reactions'))
+    .addSubcommand((s) => s.setName('add').setDescription('Add auto-reaction for a user')
+      .addUserOption((o) => o.setName('user').setDescription('User').setRequired(true))
+      .addStringOption((o) => o.setName('emoji').setDescription('Custom emoji name, e.g. success')))
+    .addSubcommand((s) => s.setName('remove').setDescription('Remove auto-reaction')
+      .addUserOption((o) => o.setName('user').setDescription('User').setRequired(true))),
   new SlashCommandBuilder().setName('admin').setDescription('Admin menu (setup/automod/antinuke/ticket)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
 ];

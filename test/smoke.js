@@ -263,3 +263,21 @@ assert.ok(!logger.redact('token=abc123secret').includes('abc123secret'));
   assert.ok(JSON.stringify(panels.helpPanel('home')).includes('help:progress'), 'help progress button');
   console.log('panel tests passed');
 }
+
+// ---- @everyone timeout + auto-reaction ----
+{
+  const automod = require('../src/automod');
+  const autoreact = require('../src/autoreact');
+  for (const id of ['mention-everyone', 'mention-here', 'format-everyone-role']) {
+    const rule = automod.RULES.find((r) => r.id === id);
+    assert.ok(rule, id);
+    assert.strictEqual(rule.action, 'timeout', id);
+    assert.strictEqual(rule.timeoutSec, 60, id);
+  }
+  assert.strictEqual(automod.RULES.length, 75, 'still 75 rules');
+  autoreact.cfg('g-react').users['1520986952608907436'] = 'success';
+  autoreact.listPayload({ id: 'g-react' });
+  const names3 = commands.map((c) => c.toJSON().name);
+  assert.ok(names3.includes('autoreact'), 'missing /autoreact');
+  console.log('everyone-timeout + autoreact tests passed');
+}

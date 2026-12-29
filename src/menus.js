@@ -78,6 +78,8 @@ function automodBody(cfg) {
     `${eText('caps')} **Anti-caps:** ${onOff(a.antiCaps)}${a.capsPercent ? ` (>${a.capsPercent}%)` : ''}`
       + ` · ${eText('announce')} **Max mentions:** ${a.maxMentions ?? '—'}`,
     `${eText('banlist')} **Log channel:** ${ch(a.logChannelId || cfg.logChannelId)}`,
+    `${eText('timeout')} **@everyone/@here ping:** 1 min timeout (owner/admin exempt)`,
+    `${eText('bolt')} **Auto-reactions:** ${Object.keys(cfg.autoReact?.users || {}).length} user(s) — \`+autoreact list\``, 
     ...(Array.isArray(a.whitelistChannelIds) && a.whitelistChannelIds.length
       ? [`${eText('success')} **Whitelisted channels:** ${a.whitelistChannelIds.map(ch).join(' ')}`] : []),
   ].join('\n');

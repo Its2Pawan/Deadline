@@ -61,8 +61,8 @@ const RULES = [
   { id: 'invite-mass-ping',    name: 'Invite + mass ping',               category: 'invites',    action: 'timeout', timeoutSec: 300 },
   { id: 'invite-repeat',       name: 'Repeated invites (2 / 60s)',       category: 'invites',    action: 'timeout', timeoutSec: 300 },
   // mentions
-  { id: 'mention-everyone',    name: '@everyone ping attempt',           category: 'mentions',   action: 'delete',  timeoutSec: 0 },
-  { id: 'mention-here',        name: '@here ping attempt',               category: 'mentions',   action: 'delete',  timeoutSec: 0 },
+  { id: 'mention-everyone',    name: '@everyone ping attempt',           category: 'mentions',   action: 'timeout', timeoutSec: 60 },
+  { id: 'mention-here',        name: '@here ping attempt',               category: 'mentions',   action: 'timeout', timeoutSec: 60 },
   { id: 'mention-users-4',     name: 'Many mentions (4+ users)',         category: 'mentions',   action: 'warn',    timeoutSec: 0 },
   { id: 'mention-users-6',     name: 'Many mentions (6+ users)',         category: 'mentions',   action: 'delete',  timeoutSec: 0 },
   { id: 'mention-users-10',    name: 'Mass mentions (10+ users)',        category: 'mentions',   action: 'timeout', timeoutSec: 120 },
@@ -108,7 +108,7 @@ const RULES = [
   { id: 'format-codeblock-flood',  name: 'Code block flood (3+)',       category: 'format',     action: 'delete',  timeoutSec: 0 },
   { id: 'format-attachment-flood', name: 'Attachment flood (4+ files)', category: 'format',     action: 'delete',  timeoutSec: 0 },
   { id: 'format-attachment-rate',  name: 'Attachment spam (6+ / 30s)',  category: 'format',     action: 'timeout', timeoutSec: 60 },
-  { id: 'format-everyone-role',    name: '@everyone role mention',      category: 'format',     action: 'delete',  timeoutSec: 0 },
+  { id: 'format-everyone-role',    name: '@everyone role mention',      category: 'format',     action: 'timeout', timeoutSec: 60 },
   { id: 'format-markdown-flood',   name: 'Markdown formatting flood',   category: 'format',     action: 'warn',    timeoutSec: 0 },
 ];
 

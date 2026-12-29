@@ -22,6 +22,7 @@ const music = require('./music');
 const logs = require('./logs');
 const invites = require('./invites');
 const levels = require('./levels');
+const autoreact = require('./autoreact');
 const { userError, isUserError } = require('./errors');
 const {
   isExpiredInteraction, replyOrEdit, updateOrEdit, deferEphemeral, respondError,
@@ -488,6 +489,30 @@ async function executeCommand(ctx, cmd, sub, args) {
       db.save();
       return reply(ok(`${eText('bolt')} Level system ${c.enabled ? 'ON' : 'OFF'} · message XP ${c.xpMin}-${c.xpMax} (${c.cooldownSec}s cooldown) · voice ${c.voiceXpPerMin} XP/min · announce ${c.announceChannelId ? `<#${c.announceChannelId}>` : 'usi channel me jahan level up hua'}`));
     }
+    case 'autoreact': {
+      const a = (sub || 'list').toLowerCase();
+      if (a === 'list' || a === 'view') return reply(autoreact.listPayload(guild));
+      needAdmin();
+      const target = ctx.mentions.users.first()
+        || await client.users.fetch(args.find((x) => /^\d{17,20}$/.test(x)) || '').catch(() => null);
+      if (!target) throw userError('Usage: `+autoreact add @user <emoji>` · `+autoreact remove @user` · `+autoreact list`');
+      const c = autoreact.cfg(guild.id);
+      if (a === 'add') {
+        const name = (args.find((x) => /^[a-z0-9_]+$/i.test(x) && !/^\d+$/.test(x)) || 'success').toLowerCase();
+        if (!emojis.REGISTRY.includes(name) && !guild.emojis.cache.some((em) => em.name === name)) {
+          throw userError(`Emoji \`${name}\` nahi mila. Custom names: ${emojis.REGISTRY.slice(0, 15).join(', ')} …`);
+        }
+        c.users[target.id] = name;
+        db.save();
+        return reply(ok(`${eText(name)} <@${target.id}> ke har message par ab auto-reaction lagega.`));
+      }
+      if (a === 'remove') {
+        delete c.users[target.id];
+        db.save();
+        return reply(ok(`<@${target.id}> ka auto-reaction hata diya.`));
+      }
+      throw userError('Usage: `+autoreact add @user <emoji>` · `+autoreact remove @user` · `+autoreact list`');
+    }
     case 'music': {
       return reply(panels.helpPanel('music'));
     }
@@ -527,7 +552,7 @@ async function onSlash(i) {
   mentions.roles.first = () => [...mentions.roles.values()][0];
 
   const args = [];
-  for (const key of ['name', 'text', 'reason', 'title', 'page']) {
+  for (const key of ['name', 'text', 'reason', 'title', 'page', 'emoji']) {
     const v = i.options.getString?.(key);
     if (v) args.push(v);
   }
@@ -579,7 +604,7 @@ async function onMessageCommand(message, body) {
   }
   const cmd = parts[0].toLowerCase();
   const rest = parts.slice(1);
-  const SUB_COMMANDS = ['setup', 'vc', 'specialrole', 'antinuke', 'automod', 'ticket', 'autorole', 'levelroles', 'levelconfig', 'inviteconfig'];
+  const SUB_COMMANDS = ['setup', 'vc', 'specialrole', 'antinuke', 'automod', 'ticket', 'autorole', 'levelroles', 'levelconfig', 'inviteconfig', 'autoreact'];
   let sub = null;
   let args = rest;
   if (SUB_COMMANDS.includes(cmd) && rest.length && !rest[0].startsWith('<@')) {
@@ -915,6 +940,7 @@ client.on('messageCreate', async (message) => {
   }
   if (message.author.bot) return;
   if (await automod.checkMessage(client, message).catch(() => null)) return;
+  autoreact.onMessage(message).catch(() => {});
   try {
     const author = db.user(message.author.id);
     const body = parsePrefix(message);
