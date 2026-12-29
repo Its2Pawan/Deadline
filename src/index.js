@@ -20,6 +20,8 @@ const ticket = require('./ticket');
 const menus = require('./menus');
 const music = require('./music');
 const logs = require('./logs');
+const invites = require('./invites');
+const levels = require('./levels');
 const { userError, isUserError } = require('./errors');
 const {
   isExpiredInteraction, replyOrEdit, updateOrEdit, deferEphemeral, respondError,
@@ -43,6 +45,8 @@ antinuke.attach(client);
 autorole.attach(client);
 logs.attach(client);
 music.attach(client);
+invites.attach(client);
+levels.attach(client);
 
 // ---------- Global error handling ----------
 process.on('unhandledRejection', (err) => logger.error('process', `unhandledRejection: ${err?.stack || err}`));
@@ -365,6 +369,125 @@ async function executeCommand(ctx, cmd, sub, args) {
       needAdmin();
       return reply(menus.adminMenuPayload(guild, cfg));
     }
+    case 'invites': case 'invite': {
+      const target = ctx.mentions.users.first() || user;
+      return reply(invites.invitesPayload(guild, target));
+    }
+    case 'inviteleaderboard': case 'invitelb': case 'inviteslb': {
+      return reply(invites.leaderboardPayload(guild, user.id));
+    }
+    case 'invitebonus': {
+      needAdmin();
+      const target = ctx.mentions.users.first();
+      const amount = Math.floor(Number(args.find((a) => /^-?\d+$/.test(a))));
+      if (!target || !Number.isFinite(amount) || amount === 0) {
+        throw userError('Usage: `+invitebonus @user <amount>` (negative bhi chalega)');
+      }
+      const c = invites.counts(guild.id, target.id);
+      c.bonus += amount;
+      db.save();
+      return reply(ok(`${eText('link')} <@${target.id}> bonus ${amount > 0 ? '+' : ''}${amount} · total invites ab **${invites.totalInvites(c)}**`));
+    }
+    case 'invitereset': {
+      needAdmin();
+      const target = ctx.mentions.users.first();
+      if (!target) throw userError('Usage: `+invitereset @user`');
+      const c = invites.counts(guild.id, target.id);
+      c.regular = 0; c.fake = 0; c.left = 0; c.bonus = 0;
+      db.save();
+      return reply(ok(`${eText('link')} <@${target.id}> ke invite counts reset ho gaye.`));
+    }
+    case 'inviteconfig': {
+      needAdmin();
+      const c = invites.cfg(guild.id);
+      const a = (sub || 'view').toLowerCase();
+      if (a === 'on') c.enabled = true;
+      if (a === 'off') c.enabled = false;
+      if (a === 'log') {
+        const ch = ctx.mentions.channels.first();
+        if (!ch) throw userError('Usage: `+inviteconfig log #channel`');
+        c.logChannelId = ch.id;
+      }
+      db.save();
+      return reply(ok(`${eText('link')} Invite tracker ${c.enabled ? 'ON' : 'OFF'} · log ${c.logChannelId ? `<#${c.logChannelId}>` : 'member-log / fallback'} · fake = account ${c.fakeDays} din se naya`));
+    }
+    case 'rank': case 'level': {
+      const target = ctx.mentions.users.first() || user;
+      return reply(levels.rankPayload(guild, target));
+    }
+    case 'levels': case 'levellb': case 'xpleaderboard': case 'xplb': {
+      return reply(levels.leaderboardPayload(guild, user.id));
+    }
+    case 'levelroles': {
+      const a = (sub || 'list').toLowerCase();
+      if (a === 'list' || a === 'view') return reply(levels.roleRewardsPayload(guild));
+      needAdmin();
+      const c = levels.cfg(guild.id);
+      const lvl = Math.floor(Number(args.find((x) => /^\d+$/.test(x))));
+      if (!Number.isFinite(lvl) || lvl < 1 || lvl > 200) {
+        throw userError('Usage: `+levelroles add <level> @role` · `+levelroles remove <level>` · `+levelroles list`');
+      }
+      if (a === 'add') {
+        const role = ctx.mentions.roles.first()
+          || guild.roles.cache.get(args.find((x) => /^\d{17,20}$/.test(x)));
+        if (!role) throw userError('Role mention ya ID do: `+levelroles add 5 @Active`');
+        if (role.managed || role.id === guild.id) throw userError('Normal assignable role pick karo.');
+        if (guild.members.me.roles.highest.position <= role.position) {
+          throw userError('Meri highest role us role se upar honi chahiye, warna reward nahi de paunga.');
+        }
+        c.roleRewards[String(lvl)] = role.id;
+        db.save();
+        return reply(ok(`${eText('role')} Level **${lvl}** par <@&${role.id}> milega.`));
+      }
+      if (a === 'remove') {
+        delete c.roleRewards[String(lvl)];
+        db.save();
+        return reply(ok(`${eText('role')} Level **${lvl}** ka role reward hata diya.`));
+      }
+      throw userError('Usage: `+levelroles add <level> @role` · `+levelroles remove <level>` · `+levelroles list`');
+    }
+    case 'addxp': {
+      needAdmin();
+      const targetUser = ctx.mentions.users.first();
+      const amount = Math.floor(Number(args.find((a) => /^-?\d+$/.test(a))));
+      if (!targetUser || !Number.isFinite(amount) || amount === 0) {
+        throw userError('Usage: `+addxp @user <amount>`');
+      }
+      const target = await guild.members.fetch(targetUser.id).catch(() => null);
+      if (!target) throw userError('User server me nahi mila.');
+      const r = await levels.addXp(guild, target, amount, channel);
+      return reply(ok(`${eText('bolt')} <@${target.id}> ko ${amount > 0 ? '+' : ''}${amount} XP · ab Level **${r.level}** · **${r.xp} XP**`));
+    }
+    case 'setlevel': {
+      needAdmin();
+      const targetUser = ctx.mentions.users.first();
+      const lvl = Math.floor(Number(args.find((a) => /^\d+$/.test(a))));
+      if (!targetUser || !Number.isFinite(lvl) || lvl < 0 || lvl > 200) {
+        throw userError('Usage: `+setlevel @user <level>`');
+      }
+      const target = await guild.members.fetch(targetUser.id).catch(() => null);
+      if (!target) throw userError('User server me nahi mila.');
+      const rec = levels.record(guild.id, target.id);
+      rec.xp = levels.xpForLevel(lvl);
+      db.save();
+      const granted = await levels.grantRoleRewards(target, lvl).catch(() => []);
+      return reply(ok(`${eText('bolt')} <@${target.id}> ab Level **${lvl}** (${rec.xp} XP)${granted.length ? ` · roles: ${granted.join(', ')}` : ''}`));
+    }
+    case 'levelconfig': {
+      needAdmin();
+      const c = levels.cfg(guild.id);
+      const a = (sub || 'view').toLowerCase();
+      if (a === 'on') c.enabled = true;
+      if (a === 'off') c.enabled = false;
+      if (a === 'announce') {
+        const ch = ctx.mentions.channels.first();
+        if (ch) c.announceChannelId = ch.id;
+        else if ((args[0] || '').toLowerCase() === 'off') c.announceChannelId = null;
+        else throw userError('Usage: `+levelconfig announce #channel` ya `+levelconfig announce off`');
+      }
+      db.save();
+      return reply(ok(`${eText('bolt')} Level system ${c.enabled ? 'ON' : 'OFF'} · message XP ${c.xpMin}-${c.xpMax} (${c.cooldownSec}s cooldown) · voice ${c.voiceXpPerMin} XP/min · announce ${c.announceChannelId ? `<#${c.announceChannelId}>` : 'usi channel me jahan level up hua'}`));
+    }
     case 'music': {
       return reply(panels.helpPanel('music'));
     }
@@ -408,13 +531,13 @@ async function onSlash(i) {
     const v = i.options.getString?.(key);
     if (v) args.push(v);
   }
-  for (const key of ['kbps', 'users', 'hours']) {
+  for (const key of ['kbps', 'users', 'hours', 'level', 'amount']) {
     const v = i.options.getInteger?.(key);
     if (v != null) args.push(String(v));
   }
   // Slow commands (wizard, VC overwrites, role grants, channel posts)
   // must ack within ~3s or Discord kills the token: defer first.
-  const SLOW = ['setup', 'vc', 'dragme', 'specialrole', 'tictactoe', 'hostgame', 'appealpanel', 'ticket', 'antinuke', 'automod', 'admin'];
+  const SLOW = ['setup', 'vc', 'dragme', 'specialrole', 'tictactoe', 'hostgame', 'appealpanel', 'ticket', 'antinuke', 'automod', 'admin', 'levelroles', 'addxp', 'setlevel', 'inviteconfig', 'levelconfig', 'invitebonus', 'invitereset'];
   if (SLOW.includes(cmd)) await deferEphemeral(i);
   const ctx = {
     guild: i.guild, member: i.member, user: i.user, channel: i.channel,
@@ -456,7 +579,7 @@ async function onMessageCommand(message, body) {
   }
   const cmd = parts[0].toLowerCase();
   const rest = parts.slice(1);
-  const SUB_COMMANDS = ['setup', 'vc', 'specialrole', 'antinuke', 'automod', 'ticket', 'autorole'];
+  const SUB_COMMANDS = ['setup', 'vc', 'specialrole', 'antinuke', 'automod', 'ticket', 'autorole', 'levelroles', 'levelconfig', 'inviteconfig'];
   let sub = null;
   let args = rest;
   if (SUB_COMMANDS.includes(cmd) && rest.length && !rest[0].startsWith('<@')) {
@@ -813,6 +936,7 @@ client.on('messageCreate', async (message) => {
     }
     await feat.maybeDrop(message).catch((e) => logger.warn('drop', e.message, message.guild.id));
     if (body !== null) await onMessageCommand(message, body);
+    else await levels.onMessage(message).catch((e) => logger.warn('levels', e.message, message.guild.id));
   } catch (e) {
     if (isUserError(e)) logger.warn('message', e.message, message.guild.id);
     else logger.error('message', e.stack || e.message, message.guild.id);

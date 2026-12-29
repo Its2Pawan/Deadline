@@ -71,7 +71,8 @@ const fakeGuild = { name: 'Test', iconURL: () => null };
 panels.mainPanel(fakeGuild, db.guild('g2'), { tempVcs: 2, leaves: 50 });
 panels.vcInterfacePanel(null, null);
 panels.dragPanel(); panels.dragRequestPanel('1', '2', 'VC');
-panels.helpPanel('vc'); panels.helpPanel('admin');
+panels.helpPanel('vc'); panels.helpPanel('admin'); panels.helpPanel('music');
+assert.ok(JSON.stringify(panels.helpPanel('home')).includes('help:music'), 'help menu music button');
 panels.setupSummaryPanel(fakeGuild, db.guild('g2'), ['note']);
 panels.afkPanel('1', { reason: 'brb', since: Date.now() });
 panels.welcomeBackPanel('1', { reason: 'brb', since: Date.now() - 60000, mentions: [{ by: '2', url: 'https://discord.com/x' }] });
@@ -81,13 +82,13 @@ const vcGrid = JSON.stringify(panels.vcInterfacePanel(fakeChannel, {
 }).components[0].toJSON());
 for (const id of ['vc:lock', 'vc:banlist', 'vc:claim', 'vc:refresh']) assert.ok(vcGrid.includes(id), id);
 
-// Emoji registry: every entry has a PNG asset + unicode fallback
-for (const [name, unicode] of Object.entries(emojis.REGISTRY)) {
-  assert.ok(unicode, name);
+// Emoji registry: every entry has a PNG asset, NO unicode fallback
+for (const name of emojis.REGISTRY) {
   assert.ok(fsx.existsSync(pathx.join(emojis.DIR, `${name}.png`)), `missing asset ${name}.png`);
-  assert.strictEqual(emojis.e(name), unicode, 'fallback before upload');
+  assert.strictEqual(emojis.e(name), undefined, 'no unicode fallback before upload');
+  assert.strictEqual(emojis.eText(name), '', 'no unicode fallback in text');
 }
-assert.strictEqual(emojis.status().total, 36);
+assert.strictEqual(emojis.status().total, 78);
 
 // Guild config defaults merged
 const cfg = db.guild('g3');
@@ -135,10 +136,117 @@ assert.ok(!logger.redact('token=abc123secret').includes('abc123secret'));
     },
   } } };
   const r1 = await emojis.syncEmojis(fakeClient, { force: true });
-  assert.strictEqual(r1.uploaded, 36);
+  assert.strictEqual(r1.uploaded, 78);
   assert.deepStrictEqual(emojis.e('lock'), { id: store.get('leafy_lock').id, name: 'leafy_lock' });
   const r2 = await emojis.syncEmojis(fakeClient, { force: true });
-  assert.strictEqual(r2.reused, 36);
+  assert.strictEqual(r2.reused, 78);
   assert.strictEqual(r2.uploaded, 0);
   console.log('emoji sync tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// ---- interaction error fixes: expiry, ack states, balance normalization ----
+(async () => {
+  const ix = require('../src/interactions');
+  const { userError, isUserError } = require('../src/errors');
+  const { MessageFlags } = require('discord.js');
+
+  assert.ok(ix.isExpiredInteraction({ code: 10062, message: 'Unknown interaction' }));
+  assert.ok(ix.isExpiredInteraction({ code: 40060 }));
+  assert.ok(!ix.isExpiredInteraction(new Error('boom')));
+  assert.ok(isUserError(userError('nope')));
+  assert.ok(!isUserError(new Error('boom')));
+
+  // Ephemeral stripped on edit/update payloads, ComponentsV2 kept
+  const stripped = ix.stripEphemeral(ephemeral('T', 'B'));
+  assert.strictEqual(stripped.flags & MessageFlags.Ephemeral, 0);
+  assert.strictEqual(stripped.flags & MessageFlags.IsComponentsV2, MessageFlags.IsComponentsV2);
+
+  // respondError: expired token is dropped, never retried
+  let calls = 0;
+  const dead = { deferred: false, replied: false,
+    reply: async () => { calls++; }, followUp: async () => { calls++; } };
+  assert.strictEqual(await ix.respondError(dead, { code: 10062, message: 'Unknown interaction' }), 'expired');
+  assert.strictEqual(calls, 0);
+
+  // respondError: deferred -> editReply; user error message shown, bug hidden
+  const seen = [];
+  const deferredIx = { deferred: true, replied: false,
+    editReply: async (p) => seen.push(JSON.stringify(p.components[0].toJSON())),
+    reply: async () => { throw new Error('should not reply'); },
+    followUp: async () => {} };
+  assert.strictEqual(await ix.respondError(deferredIx, userError('You need 100 leaves')), 'user');
+  assert.ok(seen[0].includes('You need 100 leaves'));
+  assert.strictEqual(await ix.respondError(deferredIx, new Error('secret stack detail')), 'error');
+  assert.ok(!seen[1].includes('secret stack detail'));
+
+  // Balance normalization: NaN/missing/negative/string legacy records
+  db.data.users['nan-user'] = { leaves: NaN };
+  assert.strictEqual(db.user('nan-user').leaves, 0);
+  db.data.users['str-user'] = { leaves: '250.9' };
+  assert.strictEqual(db.user('str-user').leaves, 250);
+  db.data.users['neg-user'] = { leaves: -5 };
+  assert.strictEqual(db.user('neg-user').leaves, 0);
+  feat.shopPayload('nan-user', true); // must not render NaN
+  feat.leaderboardPayload('nan-user');
+
+  // Shop: insufficient balance is a user error and charges nothing
+  const poor = { id: 'poor-user' };
+  db.user('poor-user').leaves = 10;
+  await assert.rejects(() => feat.buyItem({ members: { me: null } }, poor, 'leaf-sprout'),
+    (e) => isUserError(e) && /You need 100/.test(e.message));
+  assert.strictEqual(db.user('poor-user').leaves, 10);
+
+  // Shop: enough balance but no ManageRoles -> user error, no charge
+  db.user('rich-user').leaves = 500;
+  const noPermGuild = { members: { me: { permissions: { has: () => false } } },
+    roles: { cache: new Map() } };
+  await assert.rejects(() => feat.buyItem(noPermGuild, { id: 'rich-user' }, 'leaf-sprout'),
+    (e) => isUserError(e) && /Manage Roles/.test(e.message));
+  assert.strictEqual(db.user('rich-user').leaves, 500);
+
+  // VC record normalization: legacy record without banned/permitted arrays
+  db.data.tempVcs['legacy-vc'] = { guildId: 'g', ownerId: '1' };
+  const rec = vc.record('legacy-vc');
+  assert.deepStrictEqual(rec.banned, []);
+  assert.deepStrictEqual(rec.permitted, []);
+  delete db.data.tempVcs['legacy-vc'];
+
+  console.log('interaction fix tests passed');
+})().catch((e) => { console.error(e); process.exit(1); });
+
+// ---- invite tracker + level system ----
+{
+  const levels = require('../src/levels');
+  const invites = require('../src/invites');
+  const names2 = commands.map((c) => c.toJSON().name);
+  for (const n of ['invites', 'inviteleaderboard', 'rank', 'levels', 'levelroles', 'inviteconfig', 'levelconfig']) {
+    assert.ok(names2.includes(n), `missing /${n}`);
+  }
+  // Level curve
+  assert.strictEqual(levels.xpToNext(0), 100);
+  assert.strictEqual(levels.xpForLevel(1), 100);
+  assert.strictEqual(levels.xpForLevel(2), 255);
+  assert.deepStrictEqual(levels.levelFromXp(0), { level: 0, intoLevel: 0, needed: 100 });
+  assert.strictEqual(levels.levelFromXp(255).level, 2);
+  assert.strictEqual(levels.levelFromXp(254).level, 1);
+  // Records + payloads
+  const fakeUser = { id: 'u-level', displayAvatarURL: () => null };
+  const rec = levels.record('g-level', 'u-level');
+  rec.xp = 300; rec.messages = 12; rec.voiceMinutes = 30;
+  levels.record('g-level', 'u-other').xp = 50;
+  assert.strictEqual(levels.rankOf('g-level', 'u-level'), 1);
+  levels.rankPayload({ id: 'g-level' }, fakeUser);
+  levels.leaderboardPayload({ id: 'g-level' }, 'u-level');
+  levels.roleRewardsPayload({ id: 'g-level' });
+  assert.strictEqual(levels.cfg('g-level').enabled, true);
+  // Invite counts math
+  const c = invites.counts('g-inv', 'u-inv');
+  c.regular = 5; c.fake = 2; c.left = 1; c.bonus = 3;
+  assert.strictEqual(invites.totalInvites(c), 9);
+  invites.invitesPayload({ id: 'g-inv' }, { id: 'u-inv', displayAvatarURL: () => null });
+  invites.leaderboardPayload({ id: 'g-inv' }, 'u-inv');
+  assert.strictEqual(invites.cfg('g-inv').fakeDays, 7);
+  // Help progress page
+  panels.helpPanel('progress');
+  console.log('invite + level tests passed');
+}

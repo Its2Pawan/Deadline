@@ -1,43 +1,47 @@
-# 🍃 Leafy Clone Bot v2
+# Deadline Clone Bot v2
 
 ![Node](https://img.shields.io/badge/node-%3E%3D18-green) ![discord.js](https://img.shields.io/badge/discord.js-v14-blue) ![Components V2](https://img.shields.io/badge/UI-Components%20V2-purple) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-A **clean-room, original-code** Discord bot inspired by Leafy-style utility bots.
-Not Leafy's source, not affiliated — reimplemented from observed behaviour.
+A **clean-room, original-code** Discord bot inspired by Deadline-style utility bots.
+Not Deadline's source, not affiliated — reimplemented from observed behaviour.
 All UI is **Discord Components V2** containers (no embeds), with **original
 custom emoji tiles** on every button.
 
-**Every command works 3 ways:** `/slash` · `+prefix` (also `$`) · `@Leafy command`
+**Every command works 3 ways:** `/slash` · `+prefix` (also `$`) · `@Deadline command`
 
-## ✨ Features
+![Hosting](https://img.shields.io/badge/hosting-Docker%20%7C%20Render%20%7C%20Railway%20%7C%20Oracle-blue) ![J2C](https://img.shields.io/badge/voice-join--to--create-orange)
+> Free hosting honest guide: [HOSTING.md](HOSTING.md) — Oracle Always Free is closest to 24/7; Render/Railway/Actions sleep or cap out.
+## Features
 
 | Area | What it does |
 | --- | --- |
-| 🛠️ Setup wizard | `/setup wizard` creates category + 🎛️interface + 🧲drag + 🔇unmute + 📨appeal-review + ➕Create VC, posts all panels, idempotent |
-| 🎛️ Control panels | Main panel, VC interface tile grid (emoji+label), drag, shop (select menu), leaderboard (medals+bars), AFK, appeal, game lobby, help categories |
-| 🎨 Custom emojis | 36 original PNG tiles in `assets/emojis/` (generator: `assets/generate_emojis.py`); auto-uploaded as **application emojis** on startup / `/setup emojis`, unicode fallback if upload fails |
-| 🎙️ VC infra | Join-to-create, overwrite sync (lock/hide/permit/ban), rename/status/bitrate/limit cooldowns, claim + optional auto-transfer, ban/permit caps, per-guild name template/defaults/max VCs, empty-delete grace, user-select menus instead of typing IDs |
-| 🧲 Drag requests | Open VC = instant move; locked VC = owner Accept/Deny panel (60s expiry); `/denydrags` |
-| 💤 AFK | `[AFK]` nickname, mention collection with jump links, welcome-back panel |
-| 🍃 Economy | Leaf drops, balances, leaderboard, shop temporary roles (auto-expire), special roles |
-| 🎮 Games | Button tic-tac-toe, elimination lobby with host eliminate-select |
-| 🔇 Mute appeals | Mute Reason / Appeal / Unmute Me panel, staff review, claim-after-approve |
-| 📜 Logger | Console + `logs/leafy-YYYY-MM-DD.log` (rotation, token redaction) + optional Discord log channel (`/setup logs #channel`) |
-| 🚦 Anti-ratelimit | Queue with bounded concurrency, per-key serialization, 429 `retry_after` + exponential backoff/jitter |
-| 🧩 Sharding | Optional `npm run start:shard` (ShardingManager, respawn) |
-| 💚 Health | `/health` · `+health` · `@Leafy health` — uptime, ping, guilds, queue, emojis, memory |
-| 🛡️ Errors | Global handlers, client/shard/rate-limit event logging, friendly error panels |
+| Setup wizard | `/setup wizard` creates category + interface + drag + unmute + appeal-review + Create VC, posts all panels, idempotent |
+| Control panels | Main panel, VC interface tile grid (emoji+label), drag, shop (select menu), leaderboard (medals+bars), AFK, appeal, game lobby, help categories |
+| Custom emojis | 77 original PNG tiles in `assets/emojis/` (generator: `assets/generate_emojis.py`); auto-uploaded as **application emojis** on startup / `/setup emojis`, no unicode fallback — icons appear after upload |
+| VC infra | Join-to-create, overwrite sync (lock/hide/permit/ban), rename/status/bitrate/limit cooldowns, claim + optional auto-transfer, ban/permit caps, per-guild name template `{user}`/`{username}`/`{count}`, category permission inheritance, boot + 5-min reconciliation (prune stale, schedule empty), empty-delete grace, user-select menus instead of typing IDs |
+| Drag requests | Open VC = instant move; locked VC = owner Accept/Deny panel (60s expiry); `/denydrags` |
+| AFK | `[AFK]` nickname, mention collection with jump links, welcome-back panel |
+| Economy | Leaf drops, balances, leaderboard, shop temporary roles (auto-expire), special roles |
+| Levels | Message XP (15-25, 60s cooldown) + voice XP (5/min, not alone/muted), rank card, level leaderboard, level-up announcements, role rewards per level |
+| Invite tracker | Invite-use diffing on join, regular/fake/left/bonus counts, invite leaderboard, join log (needs Manage Server to fetch invites) |
+| Games | Button tic-tac-toe, elimination lobby with host eliminate-select |
+| Mute appeals | Mute Reason / Appeal / Unmute Me panel, staff review, claim-after-approve |
+| Logger | Console + `logs/leafy-YYYY-MM-DD.log` (rotation, token redaction) + optional Discord log channel (`/setup logs #channel`) |
+| Anti-ratelimit | Queue with bounded concurrency, per-key serialization, 429 `retry_after` + exponential backoff/jitter |
+| Sharding | Optional `npm run start:shard` (ShardingManager, respawn) |
+| Health | `/health` · `+health` · `@Deadline health` — uptime, ping, guilds, queue, emojis, memory |
+| Errors | Global handlers, client/shard/rate-limit event logging, friendly error panels |
 
-| 💾 Storage | Zero-dependency JSON database (`data.json`, atomic writes) |
+| Storage | Zero-dependency JSON database (`data.json`, atomic writes) |
 
-## 🚀 Setup
+## Setup
 
 1. Create an application at <https://discord.com/developers/applications>,
    add a **Bot**, and copy its token and application (client) ID.
 2. In the bot settings enable **Server Members Intent** and
    **Message Content Intent** (needed for `$` prefix commands, AFK and drops).
 3. Invite the bot with scopes `bot` + `applications.commands` and permissions:
-   Manage Channels, Manage Roles, Move Members, Mute Members, Send Messages,
+   Manage Channels, Manage Roles, Manage Server (invite tracker), Move Members, Mute Members, Send Messages,
    Embed Links, Read Message History. Put the bot's role **above** any
    shop/special roles it must assign.
 4. Install and configure:
@@ -57,23 +61,25 @@ custom emoji tiles** on every button.
    /setup wizard
    ```
 
-   Or the same via `+setup wizard` / `@Leafy setup wizard`.
+   Or the same via `+setup wizard` / `@Deadline setup wizard`.
    Tune later with `/setup config`, `/setup view`, `/setup emojis`, `/setup logs #channel`.
 
-## ⌨️ Commands — slash, `+` prefix, `@mention` (all equivalent)
+## ⌨Commands — slash, `+` prefix, `@mention` (all equivalent)
 
 | Command | Slash | Prefix | Mention |
 | --- | --- | --- | --- |
-| Help / panel / health | `/help` `/panel` `/health` | `+help` `+panel` `+health` | `@Leafy help` |
-| Setup (admin) | `/setup wizard\|view\|panel\|emojis\|config\|logs\|reset\|jtc\|appeals\|drops` | `+setup wizard` | `@Leafy setup wizard` |
-| VC control | `/vc panel\|lock\|unlock\|hide\|unhide\|kick\|ban\|unban\|permit\|transfer\|rename\|status\|bitrate\|limit\|claim\|info\|banlist` | `+vc lock`, `+lock`, `+claim` | `@Leafy vc lock` |
-| Drag | `/dragme @user` `/denydrags` | `+dragme @user` | `@Leafy dragme @user` |
-| Leaves | `/balance` `/leaderboard` `/shop` | `+balance` `+lb` `+shop` | `@Leafy shop` |
-| Utility/games | `/afk` `/tictactoe @user` `/hostgame` `/specialrole` `/appealpanel` | `+afk brb` `+ttt @user` | `@Leafy afk brb` |
+| Help / panel / health | `/help` `/panel` `/health` | `+help` `+panel` `+health` | `@Deadline help` |
+| Setup (admin) | `/setup wizard\|view\|panel\|emojis\|config\|logs\|reset\|jtc\|appeals\|drops` | `+setup wizard` | `@Deadline setup wizard` |
+| VC control | `/vc panel\|lock\|unlock\|hide\|unhide\|kick\|ban\|unban\|permit\|transfer\|rename\|status\|bitrate\|limit\|claim\|info\|banlist` | `+vc lock`, `+lock`, `+claim` | `@Deadline vc lock` |
+| Drag | `/dragme @user` `/denydrags` | `+dragme @user` | `@Deadline dragme @user` |
+| Leaves | `/balance` `/leaderboard` `/shop` | `+balance` `+lb` `+shop` | `@Deadline shop` |
+| Utility/games | `/afk` `/tictactoe @user` `/hostgame` `/specialrole` `/appealpanel` | `+afk brb` `+ttt @user` | `@Deadline afk brb` |
+| Levels + invites | `/rank` `/levels` `/levelroles` `/invites` `/inviteleaderboard` | `+rank` `+levels` `+invites` `+invitelb` | `@Deadline rank` |
+| Levels/invites admin | `/levelconfig` `/inviteconfig` | `+levelroles add 5 @role` `+addxp @user 100` `+setlevel @user 5` `+invitebonus @user 3` | `@Deadline levelconfig view` |
 
 `$` also works everywhere `+` does. `PREFIX` in `.env` adds a custom prefix.
 
-## ⚙️ Configuration (`.env`)
+## Configuration (`.env`)
 
 | Variable | Purpose |
 | --- | --- |
@@ -87,7 +93,7 @@ custom emoji tiles** on every button.
 | `TOTAL_SHARDS` | For `npm run start:shard` (`auto` or a number) |
 | `JTC_*` / `APPEAL_CHANNEL_ID` / `DROP_*` | Defaults; per-server `/setup` overrides |
 
-## 🗂️ Project layout
+## Project layout
 
 ```text
 src/index.js      Client, shared command core (slash/+/@), buttons/selects/modals
@@ -105,7 +111,7 @@ assets/emojis/    36 original PNG emoji tiles (+ generate_emojis.py)
 test/smoke.js     Offline tests (no token needed)
 ```
 
-## 🧪 Testing
+## Testing
 
 ```bash
 npm run check   # node --check every src file
@@ -116,7 +122,7 @@ npm run emojis  # regenerate PNG tiles (python3 + Pillow)
 Live behaviour (voice moves, role assignment, unmute, real emoji upload)
 needs a real bot token and a test server — it cannot be verified offline.
 
-## ⚠️ Notes & limits
+## Notes & limits
 
 - VC panel Kick/Ban/Permit/Transfer buttons ask for a **user ID** in a modal
   (Discord modals cannot contain user selects). Slash commands take `@user` directly.

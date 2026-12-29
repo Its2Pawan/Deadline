@@ -11,6 +11,7 @@ const commands = [
   new SlashCommandBuilder().setName('help').setDescription('Show all Deadline commands')
     .addStringOption((o) => o.setName('page').setDescription('Help category')
       .addChoices({ name: 'Voice', value: 'vc' }, { name: 'Leaves', value: 'leaves' },
+        { name: 'Levels + Invites', value: 'progress' },
         { name: 'Games', value: 'games' }, { name: 'Admin', value: 'admin' })),
   new SlashCommandBuilder().setName('health').setDescription('Bot health: uptime, ping, queue, emojis'),
   new SlashCommandBuilder().setName('panel').setDescription('Show the Deadline main control panel'),
@@ -97,6 +98,33 @@ const commands = [
     .addSubcommand((s) => s.setName('open').setDescription('Open a ticket'))
     .addSubcommand((s) => s.setName('close').setDescription('Close this ticket'))
     .addSubcommand((s) => s.setName('claim').setDescription('Claim this ticket (staff)')),
+  new SlashCommandBuilder().setName('invites').setDescription('Invite tracker: kitne invites kiye')
+    .addUserOption((o) => o.setName('user').setDescription('User to check')),
+  new SlashCommandBuilder().setName('inviteleaderboard').setDescription('Top inviters leaderboard'),
+  new SlashCommandBuilder().setName('rank').setDescription('Level rank card')
+    .addUserOption((o) => o.setName('user').setDescription('User to check')),
+  new SlashCommandBuilder().setName('levels').setDescription('Level leaderboard'),
+  new SlashCommandBuilder().setName('levelroles').setDescription('Level role rewards')
+    .addSubcommand((s) => s.setName('list').setDescription('List level role rewards'))
+    .addSubcommand((s) => s.setName('add').setDescription('Add a role reward (admin)')
+      .addIntegerOption((o) => o.setName('level').setDescription('Level').setRequired(true).setMinValue(1).setMaxValue(200))
+      .addRoleOption((o) => o.setName('role').setDescription('Role').setRequired(true)))
+    .addSubcommand((s) => s.setName('remove').setDescription('Remove a role reward (admin)')
+      .addIntegerOption((o) => o.setName('level').setDescription('Level').setRequired(true).setMinValue(1).setMaxValue(200))),
+  new SlashCommandBuilder().setName('inviteconfig').setDescription('Invite tracker config (admin)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((s) => s.setName('on').setDescription('Enable invite tracker'))
+    .addSubcommand((s) => s.setName('off').setDescription('Disable invite tracker'))
+    .addSubcommand((s) => s.setName('log').setDescription('Set invite log channel')
+      .addChannelOption((o) => o.setName('channel').setDescription('Log channel').setRequired(true).addChannelTypes(ChannelType.GuildText)))
+    .addSubcommand((s) => s.setName('view').setDescription('View invite config')),
+  new SlashCommandBuilder().setName('levelconfig').setDescription('Level system config (admin)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((s) => s.setName('on').setDescription('Enable level system'))
+    .addSubcommand((s) => s.setName('off').setDescription('Disable level system'))
+    .addSubcommand((s) => s.setName('announce').setDescription('Set level-up announce channel')
+      .addChannelOption((o) => o.setName('channel').setDescription('Announce channel').setRequired(true).addChannelTypes(ChannelType.GuildText)))
+    .addSubcommand((s) => s.setName('view').setDescription('View level config')),
   new SlashCommandBuilder().setName('admin').setDescription('Admin menu (setup/automod/antinuke/ticket)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
 ];

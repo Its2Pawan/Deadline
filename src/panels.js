@@ -220,6 +220,7 @@ function helpPages() {
   home: [`${eText('leaf')} Deadline Help`, [
     `**${eText('mic')} Voice** — join ${eText('join')} Create VC, control it from the interface tiles.`,
     `**${eText('leaf')} Leaves** — chat drops, shop temporary roles, leaderboard.`,
+    `**${eText('bolt')} Levels + Invites** — chat/voice XP, rank, role rewards, invite tracker. \`+help progress\``,
     `**${eText('games')} Games** — tic-tac-toe + elimination lobbies.`,
     `**${eText('music')} Music** — Lavalink player, 26 commands + 20 filters. \`+help music\``,
     `**${eText('setup')} Admin** — one-command setup wizard + config.`,
@@ -240,6 +241,14 @@ function helpPages() {
     `Chat for random ${eText('leaf')} drops — first claim wins.`,
     '\`/balance [@user]\` · \`/leaderboard\` · \`/shop\`',
     '\`/specialrole give|remove @user @role\` (admin, temporary)',
+  ].join('\n')],
+  progress: [`${eText('bolt')} Levels + Invite Tracker`, [
+    `Chat par **15-25 XP** (60s cooldown) · voice me **5 XP/min** (akela/muted par nahi).`,
+    '`+rank [@user]` · `+levels` — rank card + level leaderboard',
+    '`+levelroles list` — level role rewards · admin: `+levelroles add <level> @role`',
+    '`+invites [@user]` · `+inviteleaderboard` — kisne kitne invite kiye',
+    'Admin: `+inviteconfig log #channel` · `+levelconfig announce #channel`',
+    '`+addxp @user <amount>` · `+setlevel @user <level>` · `+invitebonus @user <amount>` (admin)',
   ].join('\n')],
   games: [`${eText('games')} Games & Utility`, [
     '\`/tictactoe @user\` · \`/hostgame [title]\`',

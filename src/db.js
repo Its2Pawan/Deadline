@@ -29,6 +29,11 @@ const guildDefaults = () => ({
   ticket: { categoryId: null, panelChannelId: null, logChannelId: null, counter: 0 },
   // per-type logs (Staff channels): mod/channel/role/voice/message/member/server
   logs: { mod: null, channel: null, role: null, voice: null, message: null, member: null, server: null },
+  invites: { enabled: true, logChannelId: null, fakeDays: 7 },
+  levels: {
+    enabled: true, announceChannelId: null, xpMin: 15, xpMax: 25,
+    cooldownSec: 60, voiceXpPerMin: 5, roleRewards: {}, noXpChannels: [],
+  },
 });
 
 const defaults = () => ({
@@ -39,6 +44,8 @@ const defaults = () => ({
   lobbies: {},     // messageId -> { guildId, channelId, hostId, players:[], alive:[], started, title }
   appeals: {},
   tickets: {},     // channelId -> { guildId, userId, claimedBy, openedAt }     // `${guildId}:${userId}` -> { status: pending|approved|denied, reason, at, reviewedBy }
+  invites: {},     // guildId -> { counts: {userId:{regular,fake,left,bonus}}, joinedBy: {memberId:{inviterId,code,at,fake,leftAt}} }
+  levels: {},      // guildId -> { users: {userId:{xp,messages,voiceMinutes,lastXpAt}} }
 });
 
 let data = defaults();
