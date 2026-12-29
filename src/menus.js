@@ -26,6 +26,8 @@ const pages = () => [
   { value: 'antinuke', label: 'Anti-Nuke', emoji: e('shield'), description: 'Mass ban/kick/channel-delete protection' },
   { value: 'ticket', label: 'Tickets', emoji: e('ticket'), description: 'Support ticket panel & transcripts' },
   { value: 'autorole', label: 'Autorole', emoji: e('role'), description: 'Role for new members on join' },
+  { value: 'levels', label: 'Levels', emoji: e('bolt'), description: 'XP, rank, role rewards' },
+  { value: 'invites', label: 'Invite Tracker', emoji: e('link'), description: 'Who invited whom, fake/left counts' },
 ];
 
 const ch = (id) => (id ? `<#${id}>` : '— not set');
@@ -41,6 +43,7 @@ function homeBody(cfg) {
     `${eText('shield')} **Anti-Nuke:** ${configured(cfg.antinuke)}`,
     `${eText('ticket')} **Tickets:** ${configured(cfg.ticket)}`,
     `${eText('role')} **Autorole:** ${cfg.autorole?.roleId ? onOff(true) : onOff(false)}`,
+    `${eText('bolt')} **Levels:** ${configured(cfg.levels)} · ${eText('link')} **Invite tracker:** ${configured(cfg.invites)}`,
     `${eText('banlist')} **Log channel:** ${ch(cfg.logChannelId)}`,
     '',
     'Pick a system below to view its settings.',
@@ -128,15 +131,43 @@ function autoroleBody(cfg) {
   ].join('\n');
 }
 
-const BODIES = { home: homeBody, setup: setupBody, automod: automodBody, antinuke: antinukeBody, ticket: ticketBody, autorole: autoroleBody };
+function levelsBody(cfg) {
+  const l = cfg.levels || {};
+  const rewards = Object.entries(l.roleRewards || {}).sort((a, b) => Number(a[0]) - Number(b[0]));
+  return [
+    `**Status:** ${onOff(l.enabled !== false)}`,
+    `${eText('mail')} **Message XP:** ${l.xpMin ?? 15}-${l.xpMax ?? 25} · cooldown ${l.cooldownSec ?? 60}s`,
+    `${eText('mic')} **Voice XP:** ${l.voiceXpPerMin ?? 5}/min (akela ya muted par nahi)`,
+    `${eText('announce')} **Level-up announce:** ${ch(l.announceChannelId)}`,
+    `${eText('role')} **Role rewards:** ${rewards.length ? rewards.map(([lvl, id]) => `L${lvl} <@&${id}>`).join(' · ') : '— none set'}`,
+    '',
+    'Members: `+rank` · `+levels` — Admin: `+levelconfig announce #channel`, `+levelroles add <level> @role`, `+addxp @user <amount>`, `+setlevel @user <level>`.',
+  ].join('\n');
+}
+
+function invitesBody(cfg) {
+  const v = cfg.invites || {};
+  return [
+    `**Status:** ${onOff(v.enabled !== false)}`,
+    `${eText('banlist')} **Join log:** ${ch(v.logChannelId || cfg.logs?.member || cfg.logChannelId)}`,
+    `${eText('warning')} **Fake:** account ${v.fakeDays ?? 7} din se naya ya self-invite`,
+    `${eText('shield')} **Needs:** bot role ko Manage Server permission (invites fetch karne ke liye)`,
+    '',
+    'Members: `+invites` · `+inviteleaderboard` — Admin: `+inviteconfig log #channel`, `+invitebonus @user <amount>`, `+invitereset @user`.',
+  ].join('\n');
+}
+
+const BODIES = { home: homeBody, setup: setupBody, automod: automodBody, antinuke: antinukeBody, ticket: ticketBody, autorole: autoroleBody, levels: levelsBody, invites: invitesBody };
 const titleFor = (page) => ({
   home: `${eText('setup')} Admin Menu`, setup: `${eText('setup')} Setup`,
   automod: `${eText('automod')} AutoMod`, antinuke: `${eText('shield')} Anti-Nuke`,
   ticket: `${eText('ticket')} Tickets`, autorole: `${eText('role')} Autorole`,
+  levels: `${eText('bolt')} Levels`, invites: `${eText('link')} Invite Tracker`,
 }[page]);
 const ACCENTS = {
   home: THEME.admin, setup: THEME.admin, automod: THEME.vc,
   antinuke: THEME.danger, ticket: THEME.gold, autorole: THEME.admin,
+  levels: THEME.gold, invites: THEME.leaf,
 };
 
 /**

@@ -35,11 +35,14 @@ function mainPanel(guild, cfg, stats = {}, client) {
     row(btn('main:afk', 'Set AFK', ButtonStyle.Secondary, e('afk')),
         btn('main:games', 'Games', ButtonStyle.Secondary, e('games')),
         btn('main:help', 'Help', ButtonStyle.Secondary, e('help'))),
+    row(btn('main:rank', 'My Rank', ButtonStyle.Primary, e('bolt')),
+        btn('main:levels', 'Level Top', ButtonStyle.Secondary, e('trophy')),
+        btn('main:invites', 'My Invites', ButtonStyle.Success, e('link'))),
   ], {
     accent: THEME.leaf,
     banner: BANNER(),
     thumbnail: guild?.iconURL?.() || undefined,
-    footer: 'Deadline · custom VCs · leaf economy · games · mute appeals',
+    footer: 'Deadline · custom VCs · leaves · levels · invite tracker · games',
   });
 }
 
@@ -293,8 +296,9 @@ function helpPanel(page = 'home') {
         btn('help:vc', 'Voice', ButtonStyle.Primary, e('panel')),
         btn('help:music', 'Music', ButtonStyle.Primary, e('music'))),
     row(btn('help:leaves', 'Leaves', ButtonStyle.Success, e('leaf')),
-        btn('help:games', 'Games', ButtonStyle.Secondary, e('games')),
-        btn('help:admin', 'Admin', ButtonStyle.Secondary, e('setup'))),
+        btn('help:progress', 'Levels + Invites', ButtonStyle.Primary, e('bolt')),
+        btn('help:games', 'Games', ButtonStyle.Secondary, e('games'))),
+    row(btn('help:admin', 'Admin', ButtonStyle.Secondary, e('setup'))),
   ], { accent: THEME.leaf, footer: 'Deadline clone · Components V2 UI' });
 }
 

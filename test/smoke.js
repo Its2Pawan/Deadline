@@ -250,3 +250,16 @@ assert.ok(!logger.redact('token=abc123secret').includes('abc123secret'));
   panels.helpPanel('progress');
   console.log('invite + level tests passed');
 }
+
+// ---- panel: main buttons + admin menu pages ----
+{
+  const menus = require('../src/menus');
+  const mainJson = JSON.stringify(panels.mainPanel(fakeGuild, db.guild('g2'), { tempVcs: 0, leaves: 0 }).components[0].toJSON());
+  for (const id of ['main:rank', 'main:levels', 'main:invites']) assert.ok(mainJson.includes(id), id);
+  const pageValues = menus.pages().map((pg) => pg.value);
+  for (const v of ['levels', 'invites']) assert.ok(pageValues.includes(v), `admin menu ${v}`);
+  menus.adminMenuPayload(fakeGuild, db.guild('g2'), 'levels');
+  menus.adminMenuPayload(fakeGuild, db.guild('g2'), 'invites');
+  assert.ok(JSON.stringify(panels.helpPanel('home')).includes('help:progress'), 'help progress button');
+  console.log('panel tests passed');
+}

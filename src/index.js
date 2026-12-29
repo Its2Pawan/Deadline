@@ -623,6 +623,9 @@ async function onButton(i) {
     }
     if (action === 'afk') return i.showModal(modal('afkmodal', 'Set AFK', 'reason', 'AFK reason', 'brb', false));
     if (action === 'games') return i.reply(panels.helpPanel('games'));
+    if (action === 'rank') return i.reply(levels.rankPayload(i.guild, i.user));
+    if (action === 'levels') return i.reply(levels.leaderboardPayload(i.guild, i.user.id));
+    if (action === 'invites') return i.reply(invites.invitesPayload(i.guild, i.user));
     if (action === 'help') return i.reply(panels.helpPanel('home'));
     if (action === 'panel') return i.reply(panels.mainPanel(i.guild, db.guild(i.guild.id), stats(), client));
     if (action === 'denydrags') {
