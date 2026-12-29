@@ -38,6 +38,7 @@ const client = new Client({
     GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration,
+    GatewayIntentBits.GuildInvites,
   ],
   partials: [Partials.Channel, Partials.Message, Partials.GuildMember],
 });
@@ -1008,7 +1009,16 @@ if (!process.env.DISCORD_TOKEN) {
   console.error('Missing DISCORD_TOKEN. Copy .env.example to .env and fill it in.');
   process.exit(1);
 }
-client.login(process.env.DISCORD_TOKEN).catch((e) => {
+client.on('shardDisconnect', (event, id) => logger.warn('client', `shard ${id} disconnected code=${event?.code}`));
+client.on('shardReconnecting', (id) => logger.warn('client', `shard ${id} reconnecting`));
+client.on('shardResume', (id, replayed) => logger.info('client', `shard ${id} resumed, replayed=${replayed}`));
+client.on('invalidated', () => logger.error('client', 'session invalidated'));
+const loginTimer = setTimeout(() => {
+  if (!client.isReady()) logger.warn('login', 'still not ready after 30s — gateway login slow or blocked, check intents/token/network');
+}, 30000);
+loginTimer.unref?.();
+client.login(process.env.DISCORD_TOKEN).then(() => clearTimeout(loginTimer)).catch((e) => {
+  clearTimeout(loginTimer);
   logger.error('login', e.message);
   process.exit(1);
 });
