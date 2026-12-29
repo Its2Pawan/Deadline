@@ -1013,6 +1013,10 @@ client.on('shardDisconnect', (event, id) => logger.warn('client', `shard ${id} d
 client.on('shardReconnecting', (id) => logger.warn('client', `shard ${id} reconnecting`));
 client.on('shardResume', (id, replayed) => logger.info('client', `shard ${id} resumed, replayed=${replayed}`));
 client.on('invalidated', () => logger.error('client', 'session invalidated'));
+logger.info('login', `token present=${Boolean(process.env.DISCORD_TOKEN)} length=${(process.env.DISCORD_TOKEN || '').length} clientId set=${Boolean(process.env.CLIENT_ID)}`);
+fetch('https://discord.com/api/v10/gateway', { signal: AbortSignal.timeout(10000) })
+  .then(async (r) => logger.info('login', `discord gateway REST check status=${r.status}`))
+  .catch((e) => logger.error('login', `discord gateway REST check failed: ${e.message}`));
 const loginTimer = setTimeout(() => {
   if (!client.isReady()) logger.warn('login', 'still not ready after 30s — gateway login slow or blocked, check intents/token/network');
 }, 30000);
