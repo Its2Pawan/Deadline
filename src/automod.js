@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Automod — 75 rules, discord.js v14.
+ * Automod — 72 rules, discord.js v14.
  *
  * Usage (wire in index.js messageCreate):
  *   const automod = require('./automod');
@@ -99,10 +99,6 @@ const RULES = [
   { id: 'zalgo-marks-30',      name: 'Zalgo text (30+ combining marks)', category: 'zalgo',      action: 'delete',  timeoutSec: 0 },
   { id: 'zalgo-ratio',         name: 'Zalgo-heavy text (>30% marks)',    category: 'zalgo',      action: 'delete',  timeoutSec: 0 },
   { id: 'zalgo-invisible',     name: 'Invisible / bidi-control characters', category: 'zalgo',   action: 'delete',  timeoutSec: 0 },
-  // owner ping
-  { id: 'owner-ping',          name: 'Pinging the server owner',         category: 'owner-ping', action: 'timeout', timeoutSec: 60 },
-  { id: 'owner-ping-mass',     name: 'Owner ping + mass ping',           category: 'owner-ping', action: 'timeout', timeoutSec: 300 },
-  { id: 'owner-ping-repeat',   name: 'Repeated owner ping (2 / 5min)',   category: 'owner-ping', action: 'timeout', timeoutSec: 600 },
   // format / attachments
   { id: 'format-spoiler-flood',    name: 'Spoiler flood (5+)',          category: 'format',     action: 'delete',  timeoutSec: 0 },
   { id: 'format-codeblock-flood',  name: 'Code block flood (3+)',       category: 'format',     action: 'delete',  timeoutSec: 0 },
@@ -168,9 +164,9 @@ function hostOf(link) {
 }
 
 /* ------------------------------------------------- per-user message history */
-// key `${guildId}:${userId}` -> [{ t, channelId, content, mentions, attachments, invite, ownerPing }]
+// key `${guildId}:${userId}` -> [{ t, channelId, content, mentions, attachments, invite }]
 const history = new Map();
-const HISTORY_MS = 5 * 60 * 1000; // longest window (owner-ping-repeat)
+const HISTORY_MS = 60 * 1000; // longest window is 60s
 function record(key, entry, now) {
   let list = history.get(key);
   if (!list) { list = []; history.set(key, list); }
@@ -267,10 +263,6 @@ const TESTS = {
     && c.combining / c.content.length > 0.3,
   'zalgo-invisible': (c) => c.invisible > 5,
 
-  'owner-ping': (c) => c.ownerPing,
-  'owner-ping-mass': (c) => c.ownerPing && c.massPing,
-  'owner-ping-repeat': (c) => c.ownerPing
-    && inWindow(c.hist, c.now, HISTORY_MS).filter((e) => e.ownerPing).length >= 2,
 
   'format-spoiler-flood': (c) => (c.content.match(/\|\|[^|]+\|\|/g) || []).length >= 5,
   'format-codeblock-flood': (c) => (c.content.match(/```/g) || []).length >= 6, // 3 blocks = 6 fences
@@ -341,7 +333,6 @@ async function checkMessage(client, message) {
   const mentionIds = [...content.matchAll(/<@!?(\d+)>/g)].map((m) => m[1]);
   const mentionCounts = {};
   for (const id of mentionIds) mentionCounts[id] = (mentionCounts[id] || 0) + 1;
-  const ownerPing = mentionIds.includes(guild.ownerId);
   const hasInvite = INVITE_GG_RE.test(content) || INVITE_COM_RE.test(content)
     || INVITE_OTHER_RE.test(content) || INVITE_OBFUSCATED_RE.test(content);
   const attachments = message.attachments?.size || 0;
@@ -349,7 +340,7 @@ async function checkMessage(client, message) {
   const hist = record(`${guild.id}:${message.author.id}`, {
     t: now, channelId: message.channel.id,
     content: content.trim().toLowerCase(),
-    mentions: mentionIds.length, attachments, invite: hasInvite, ownerPing,
+    mentions: mentionIds.length, attachments, invite: hasInvite,
   }, now);
 
   // Precompute everything the tests need, once.
@@ -380,7 +371,7 @@ async function checkMessage(client, message) {
     roleMentions: (content.match(/<@&\d+>/g) || []).length,
     maxSameMention: Math.max(0, ...Object.values(mentionCounts)),
     massPing: content.includes('@everyone') || content.includes('@here'),
-    ownerPing, hasInvite, attachments,
+    hasInvite, attachments,
     memberAgeMs: member.joinedTimestamp ? now - member.joinedTimestamp : null,
     duplicates: trimmed
       ? inWindow(hist, now, 60000).filter((e) => e.content === trimmed).length : 0,
